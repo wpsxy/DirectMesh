@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DirectMesh — 纯直连跨平台虚拟组网</title>
+<style>
+  :root{
+    --bg:#090e1a;--card:#111827;--card2:#0f172a;--border:#1e293b;
+    --text:#f8fafc;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--purple:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Microsoft YaHei UI",sans-serif;padding:20px}
+  .wrap{max-width:1040px;margin:0 auto}
+  .notice-free{
+    background:linear-gradient(90deg,rgba(14,165,233,.20),rgba(99,102,241,.22));
+    border:1px solid rgba(56,189,248,.55);border-radius:12px;padding:11px 16px;
+    margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;
+  }
+  .notice-free strong{color:#7dd3fc;font-size:14px}
+  .notice-free span{color:#cbd5e1;font-size:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#0ea5e9,#6366f1);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px}
+  h1{margin:0;font-size:20px}
+  .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+  .stat{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:12px}
+  .stat .k{font-size:12px;color:var(--muted)} .stat .v{font-size:16px;font-weight:700;margin-top:4px;word-break:break-all}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input{padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:13px;min-width:170px}
+  button{padding:10px 16px;border-radius:8px;border:none;font-weight:600;font-size:13px;cursor:pointer;background:var(--accent);color:#04121f}
+  button.sec{background:#1e293b;color:var(--text)}
+  button.ok{background:var(--ok);color:#04200e}
+  button.danger{background:#dc2626;color:#fff}
+  button.sm{padding:6px 10px;font-size:12px}
+  .banner{padding:10px 14px;border-radius:10px;font-size:13px;margin-bottom:14px;display:none}
+  .banner.warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:#fde68a;display:block}
+  .peer{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px}
+  .peer-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-ipv6{background:rgba(34,197,94,.2);color:#4ade80}
+  .b-upnp{background:rgba(16,185,129,.2);color:#34d399}
+  .b-udp{background:rgba(56,189,248,.2);color:#38bdf8}
+  .b-sym{background:rgba(249,115,22,.22);color:#fb923c}
+  .b-tcp{background:rgba(236,72,153,.22);color:#f472b6}
+  .b-rtc{background:rgba(167,139,250,.22);color:#c4b5fd}
+  .b-conn{background:rgba(245,158,11,.2);color:#fbbf24}
+  .b-fail{background:rgba(239,68,68,.22);color:#f87171}
+  .b-off{background:rgba(148,163,184,.16);color:#94a3b8}
+  .diag{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .dbox{background:#0b1220;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:12px}
+  .dbox .dt{color:var(--muted);font-weight:600;margin-bottom:3px}
+  .logs{background:#050811;border:1px solid var(--border);border-radius:10px;padding:10px;height:165px;overflow:auto;font-family:Consolas,monospace;font-size:12px;line-height:1.5}
+  .l-INFO{color:#93c5fd} .l-WARN{color:#fcd34d} .l-ERROR{color:#f87171}
+  .guide{line-height:1.75;font-size:13px;color:#cbd5e1}
+  .guide h4{margin:10px 0 4px;color:#38bdf8}
+  .modal-bg{position:fixed;inset:0;background:rgba(2,6,23,.78);display:none;align-items:center;justify-content:center;padding:20px;z-index:99}
+  .modal{background:#111827;border:1px solid #334155;border-radius:16px;max-width:680px;width:100%;max-height:85vh;overflow:auto;padding:22px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="notice-free">
+    <strong>★ 本软件完全免费 可以自由复制传播，版权归原作者所有</strong>
+    <span>联系邮箱：wpsxy800@gmail.com</span>
+  </div>
+
+  <div class="top">
+    <div class="brand">
+      <div class="logo">DM</div>
+      <div>
+        <h1>DirectMesh 虚拟组网控制台</h1>
+        <div class="sub">10.1.16.1–254 · 6路纯直连竞速（IPv6 &gt; UPnP &gt; UDP P2P &gt; 对称NAT &gt; TCP P2P &gt; WebRTC，零中继）</div>
+      </div>
+    </div>
+    <div class="row">
+      <button class="sec" onclick="toggleGuide(true)">简介与使用说明</button>
+      <span id="topActions" class="row"></span>
+    </div>
+  </div>
+
+  <div id="tunWarn" class="banner"></div>
+
+  <div id="authCard" class="card" style="display:none">
+    <h3 style="margin:0 0 12px">账号登录 / 注册并绑定本机</h3>
+    <div class="row">
+      <input id="deviceName" placeholder="本机设备名称">
+      <input id="username" placeholder="账号 (3-32位)">
+      <input id="password" type="password" placeholder="密码 (至少6位)">
+      <button onclick="doAuth('login')">登录并绑定</button>
+      <button class="sec" onclick="doAuth('register')">注册新账号</button>
+    </div>
+    <div id="authErr" style="color:#f87171;font-size:13px;margin-top:10px"></div>
+  </div>
+
+  <div id="mainPanel" style="display:none">
+    <div class="card">
+      <div class="grid">
+        <div class="stat"><div class="k">分配虚拟 IP</div><div class="v" id="vip" style="color:var(--accent)">-</div></div>
+        <div class="stat"><div class="k">账号 / 设备名</div><div class="v" id="acct">-</div></div>
+        <div class="stat"><div class="k">虚拟网卡 / 信令</div><div class="v" id="tunState">-</div></div>
+        <div class="stat"><div class="k">公网 IPv4 / NAT 类型</div><div class="v" id="pub4" style="font-size:13px">-</div></div>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:var(--muted)" id="pubExtra">正在探测直连端点...</div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0">同账号互联节点</h3>
+        <span class="sub">优先级：IPv6 &gt; UPnP &gt; UDP P2P &gt; 对称NAT &gt; TCP P2P &gt; WebRTC（全失败则宣告连接失败）</span>
+      </div>
+      <div id="peersBox"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h3 style="margin:0;font-size:14px">运行日志</h3>
+      <span class="sub">内置加密信令与穿透服务（已隐藏）· 联系邮箱：wpsxy800@gmail.com</span>
+    </div>
+    <div id="logs" class="logs"></div>
+  </div>
+</div>
+
+<div id="guideModal" class="modal-bg" onclick="if(event.target===this)toggleGuide(false)">
+  <div class="modal">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3 style="margin:0">DirectMesh 软件简介与使用说明</h3>
+      <button class="sec sm" onclick="toggleGuide(false)">关闭</button>
+    </div>
+    <div class="notice-free" style="margin-bottom:12px">
+      <strong>★ 本软件完全免费 可以自由复制传播，版权归原作者所有</strong>
+    </div>
+    <div class="guide">
+      <h4>一、软件简介</h4>
+      DirectMesh 是一款跨平台（Windows / Linux / Android）点对点虚拟局域网组网工具（类 Tailscale），采用 X25519 + ChaCha20-Poly1305 端到端加密，为同账号下所有设备分配 <code>10.1.16.1–10.1.16.254</code> 固定虚拟 IP。<br>
+      软件坚持 <strong>纯直连、零中继</strong> 原则，内置 6 路并发直连竞速引擎：<strong>1. IPv6 直连 &gt; 2. UPnP/NAT-PMP 映射 &gt; 3. UDP P2P 打洞 &gt; 4. 对称 NAT 端口预测与生日攻击 &gt; 5. TCP P2P 同时打开 &gt; 6. WebRTC 直连（禁 TURN）</strong>；若 6 路均无法建立直连则明确宣告连接失败，绝不中转用户隐私流量。
+
+      <h4>二、快速使用步骤</h4>
+      1. 首次使用点击 <strong>注册新账号</strong>，设置账号与密码并登录绑定本机，系统自动分配 <code>10.1.16.x</code>。<br>
+      2. 在其他 Windows、Linux 或 Android 设备上使用<strong>同一账号</strong>登录绑定。<br>
+      3. 登录成功后自动启动 6 路并发直连竞速，连通后即可通过 <code>10.1.16.x</code> 直接互访（SSH、远程桌面、文件共享、内网服务等）。<br>
+      4. Linux 安装版已配置 <code>systemd</code> 服务实现开机自动启动并自动连网；本机浏览器访问 <code>http://127.0.0.1:18620</code> 即可管理。
+
+      <h4>三、作者与联系方式</h4>
+      联系邮箱：<strong>wpsxy800@gmail.com</strong><br>
+      版权声明：<strong>本软件完全免费 可以自由复制传播，版权归原作者所有。</strong>
+    </div>
+  </div>
+</div>
+
+<script>
+function toggleGuide(show){ document.getElementById('guideModal').style.display = show ? 'flex' : 'none'; }
+async function api(path, body) {
+  const opt = body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
+  const r = await fetch(path, opt);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || '操作失败');
+  return d;
+}
+async function doAuth(action) {
+  document.getElementById('authErr').textContent = '';
+  try {
+    await api('/local/auth', {
+      action,
+      username: document.getElementById('username').value.trim(),
+      password: document.getElementById('password').value,
+      device_name: document.getElementById('deviceName').value.trim()
+    });
+    await api('/local/connect', {});
+    refresh();
+  } catch (e) { document.getElementById('authErr').textContent = e.message; }
+}
+async function toggleConn(connect) {
+  try { await api(connect ? '/local/connect' : '/local/disconnect', {}); refresh(); }
+  catch (e) { alert(e.message); }
+}
+async function logout() { await api('/local/logout', {}); refresh(); }
+async function retryPeer(id) { await api('/local/retry', {device_id: id}); refresh(); }
+async function pingPeer(ip) {
+  const res = await api('/local/ping', {ip});
+  alert((res.ok ? 'Ping 成功：\n' : 'Ping 失败：\n') + res.output);
+}
+function fmtBytes(n) {
+  if (!n) return '0 B';
+  const u = ['B','KB','MB','GB']; let i=0;
+  while (n >= 1024 && i < u.length-1) { n/=1024; i++; }
+  return n.toFixed(1) + ' ' + u[i];
+}
+function modeBadge(p) {
+  if (!p.online || p.state === 'offline') return `<span class="badge b-off">离线</span>`;
+  if (p.state === 'connecting') return `<span class="badge b-conn">6路直连竞速中...</span>`;
+  if (p.state === 'failed') return `<span class="badge b-fail">连接失败（6路直连均不可达）</span>`;
+  if (p.active_mode === 'ipv6') return `<span class="badge b-ipv6">1. IPv6 直连 · ${p.rtt_ms}ms</span>`;
+  if (p.active_mode === 'upnp') return `<span class="badge b-upnp">2. UPnP/NAT-PMP · ${p.rtt_ms}ms</span>`;
+  if (p.active_mode === 'udp_p2p') return `<span class="badge b-udp">3. UDP P2P 直连 · ${p.rtt_ms}ms</span>`;
+  if (p.active_mode === 'sym_nat') return `<span class="badge b-sym">4. 对称NAT打洞 · ${p.rtt_ms}ms</span>`;
+  if (p.active_mode === 'tcp_p2p') return `<span class="badge b-tcp">5. TCP P2P 直连 · ${p.rtt_ms}ms</span>`;
+  if (p.active_mode === 'webrtc') return `<span class="badge b-rtc">6. WebRTC 直连 · ${p.rtt_ms}ms</span>`;
+  return `<span class="badge b-off">${p.state}</span>`;
+}
+function render(s) {
+  const authCard = document.getElementById('authCard');
+  const mainPanel = document.getElementById('mainPanel');
+  const topActions = document.getElementById('topActions');
+  const tunWarn = document.getElementById('tunWarn');
+
+  if (!document.getElementById('deviceName').value && s.device_name) {
+    document.getElementById('deviceName').value = s.device_name;
+  }
+  if (!s.logged_in) {
+    authCard.style.display = 'block';
+    mainPanel.style.display = 'none';
+    topActions.innerHTML = '';
+    tunWarn.className = 'banner';
+  } else {
+    authCard.style.display = 'none';
+    mainPanel.style.display = 'block';
+    topActions.innerHTML = s.connected
+      ? `<button class="danger" onclick="toggleConn(false)">断开组网</button><button class="sec" onclick="logout()">退出账号</button>`
+      : `<button class="ok" onclick="toggleConn(true)">启动组网</button><button class="sec" onclick="logout()">退出账号</button>`;
+
+    if (s.connected && !s.tun_active && s.tun_error) {
+      tunWarn.className = 'banner warn';
+      tunWarn.textContent = '⚠ 虚拟网卡未启动（请以管理员 / root 身份运行）：' + s.tun_error;
+    } else {
+      tunWarn.className = 'banner';
+    }
+
+    document.getElementById('vip').textContent = s.virtual_ip || '-';
+    document.getElementById('acct').textContent = `${s.username} / ${s.device_name}`;
+    document.getElementById('tunState').innerHTML =
+      `<span style="color:${s.tun_active?'#4ade80':'#fbbf24'}">${s.tun_active?'TUN 就绪':'TUN 未启'}</span> · ` +
+      `<span style="color:${s.ws_connected?'#4ade80':'#f87171'}">${s.ws_connected?'信令在线':'信令离线'}</span>`;
+    const ep = s.endpoints || {};
+    const nat = ep.nat_type==='cone' ? '锥形NAT' : (ep.nat_type==='symmetric' ? `对称NAT(Δ${ep.nat_port_delta||0})` : 'NAT探测中');
+    document.getElementById('pub4').textContent = `${ep.ipv4_public || '探测中...'} · ${nat}`;
+    const v6 = (ep.ipv6_endpoints && ep.ipv6_endpoints.length) ? ep.ipv6_endpoints.join(', ') : '无';
+    const upnp = ep.upnp_endpoint ? `${ep.upnp_endpoint} (${s.upnp_proto||'UPnP'})` : '未映射';
+    document.getElementById('pubExtra').textContent = `UPnP/NAT-PMP：${upnp}  |  TCP公网：${ep.tcp_public || '探测中'}  |  公网 IPv6：${v6}`;
+
+    const box = document.getElementById('peersBox');
+    if (!s.peers || !s.peers.length) {
+      box.innerHTML = `<div class="sub">暂无同账号的其他设备。请在其他 Windows / Linux / Android 客户端使用相同账号登录。</div>`;
+    } else {
+      box.innerHTML = s.peers.map(p => `
+        <div class="peer">
+          <div class="peer-head">
+            <div>
+              <strong>${p.device_name}</strong>
+              <span class="sub" style="margin-left:8px">[${p.platform}] · <code>${p.virtual_ip}</code></span>
+              <span style="margin-left:10px">${modeBadge(p)}</span>
+            </div>
+            <div class="row">
+              <span class="sub">TX ${fmtBytes(p.tx_bytes)} / RX ${fmtBytes(p.rx_bytes)}</span>
+              ${p.online ? `<button class="sec sm" onclick="retryPeer('${p.device_id}')">重试直连</button>` : ''}
+              ${p.state==='connected' ? `<button class="sm" onclick="pingPeer('${p.virtual_ip}')">Ping 测试</button>` : ''}
+            </div>
+          </div>
+          ${p.fail_reason ? `<div style="color:#f87171;font-size:12px;margin-top:8px">✖ ${p.fail_reason}</div>` : ''}
+          ${p.online ? `
+          <div class="diag">
+            <div class="dbox"><div class="dt">1. IPv6 直连 [${p.diag.ipv6.status}]</div><div>${p.diag.ipv6.detail || '-'}</div></div>
+            <div class="dbox"><div class="dt">2. UPnP/NAT-PMP [${p.diag.upnp.status}]</div><div>${p.diag.upnp.detail || '-'}</div></div>
+            <div class="dbox"><div class="dt">3. UDP P2P [${p.diag.udp_p2p.status}]</div><div>${p.diag.udp_p2p.detail || '-'}</div></div>
+            <div class="dbox"><div class="dt">4. 对称NAT打洞 [${p.diag.sym_nat.status}]</div><div>${p.diag.sym_nat.detail || '-'}</div></div>
+            <div class="dbox"><div class="dt">5. TCP P2P [${p.diag.tcp_p2p.status}]</div><div>${p.diag.tcp_p2p.detail || '-'}</div></div>
+            <div class="dbox"><div class="dt">6. WebRTC 直连 [${p.diag.webrtc.status}]</div><div>${p.diag.webrtc.detail || '-'}</div></div>
+          </div>` : ''}
+        </div>
+      `).join('');
+    }
+  }
+
+  const logEl = document.getElementById('logs');
+  logEl.innerHTML = (s.logs || []).slice(-60).map(l =>
+    `<div class="l-${l.level}">[${l.time}] [${l.level}] ${l.msg}</div>`
+  ).join('');
+  logEl.scrollTop = logEl.scrollHeight;
+}
+async function refresh() { try { render(await api('/local/status')); } catch (_) {} }
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+[Unit]
+Description=DirectMesh Pure Direct Mesh VPN Client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/directmesh --nogui --autoconnect --config /etc/directmesh/config.json --ui 127.0.0.1:18620
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>DirectMesh-Setup</AssemblyName>
+    <RootNamespace>DirectMeshSetup</RootNamespace>
+    <ApplicationManifest>..\windows-gui\app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\windows-gui\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\dist\Release\Windows-Portable\DirectMesh.exe" LogicalName="DirectMeshSetup.Payload.DirectMesh.exe" />
+  </ItemGroup>
+</Project>

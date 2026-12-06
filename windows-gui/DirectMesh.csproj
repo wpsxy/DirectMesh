@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DirectMesh</AssemblyName>
+    <RootNamespace>DirectMeshGui</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\windows\dist\directmesh-core.exe" LogicalName="DirectMeshGui.Embedded.directmesh-core.exe" />
+    <EmbeddedResource Include="..\windows\dist\wintun.dll" LogicalName="DirectMeshGui.Embedded.wintun.dll" />
+  </ItemGroup>
+</Project>

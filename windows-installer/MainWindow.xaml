@@ -1,0 +1,68 @@
+<Window x:Class="DirectMeshSetup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DirectMesh 安装向导（完全免费）"
+        Width="560" Height="490" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#090E1A" Foreground="#F8FAFC"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 醒目免费与版权声明 -->
+        <Border Grid.Row="0" CornerRadius="10" Padding="12,9" Margin="0,0,0,14"
+                BorderBrush="#38BDF8" BorderThickness="1" Background="#16334D">
+            <StackPanel>
+                <TextBlock Text="★ 本软件完全免费 可以自由复制传播，版权归原作者所有"
+                           FontSize="13.5" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center"/>
+                <TextBlock Text="联系邮箱：wpsxy800@gmail.com"
+                           FontSize="11.5" Foreground="#CBD5E1" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="1" Margin="0,0,0,14">
+            <TextBlock Text="DirectMesh 纯直连虚拟组网 安装程序" FontSize="20" FontWeight="Bold"/>
+            <TextBlock Text="支持 Windows / Linux / Android · 10.1.16.1–254 · 6路纯直连零中继"
+                       FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <Border Grid.Row="2" Background="#111827" BorderBrush="#1E293B" BorderThickness="1"
+                CornerRadius="12" Padding="16">
+            <StackPanel>
+                <TextBlock Text="安装目录" FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,6"/>
+                <TextBox x:Name="TbInstallDir" Text="C:\Program Files\DirectMesh"
+                         Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155"
+                         Padding="10,8" FontSize="13" Margin="0,0,0,14"/>
+
+                <CheckBox x:Name="CbDesktop" Content="创建桌面快捷方式" IsChecked="True"
+                          Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,9"/>
+                <CheckBox x:Name="CbStartMenu" Content="创建开始菜单程序组（含卸载入口）" IsChecked="True"
+                          Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,9"/>
+                <CheckBox x:Name="CbAutoStart" Content="开机自动启动（登录 Windows 后静默托盘运行并自动组网）" IsChecked="True"
+                          Foreground="#38BDF8" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,9"/>
+                <CheckBox x:Name="CbLaunchNow" Content="安装完成后立即启动 DirectMesh" IsChecked="True"
+                          Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,12"/>
+
+                <ProgressBar x:Name="Progress" Height="8" Minimum="0" Maximum="100" Value="0"
+                             Foreground="#38BDF8" Background="#0F172A" BorderThickness="0" Visibility="Collapsed"/>
+                <TextBlock x:Name="TxtStatus" Text="准备就绪，点击下方“立即安装”开始安装。"
+                           FontSize="12" Foreground="#94A3B8" Margin="0,8,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <DockPanel Grid.Row="3" Margin="0,16,0,0">
+            <TextBlock Text="安装后可在“控制面板 → 卸载程序”随时卸载" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Button x:Name="BtnCancel" Content="取消" Width="84" Height="36" Margin="0,0,10,0"
+                        Background="#1E293B" Foreground="#F8FAFC" BorderThickness="0" Cursor="Hand" Click="BtnCancel_Click"/>
+                <Button x:Name="BtnInstall" Content="立即安装" Width="124" Height="36"
+                        Background="#38BDF8" Foreground="#04121F" FontWeight="Bold" BorderThickness="0" Cursor="Hand" Click="BtnInstall_Click"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

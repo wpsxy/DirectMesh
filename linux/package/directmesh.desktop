@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=DirectMesh 虚拟组网
+Comment=纯直连跨平台虚拟局域网（本软件完全免费 可以自由复制传播，版权归原作者所有）
+Exec=xdg-open http://127.0.0.1:18620
+Terminal=false
+Categories=Network;Utility;

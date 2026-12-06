@@ -1,0 +1,56 @@
+# Local toolchains & build caches
+.tools/
+.build-gui/
+.build-setup/
+
+# Release & compiled artifacts (distributed via GitHub Releases)
+dist/
+windows/dist/
+server/dist/
+linux/dist/
+linux/stage/
+*.exe
+*.dll
+*.so
+*.apk
+*.aab
+*.deb
+*.rpm
+*.tar.gz
+*.zip
+
+# .NET / WPF
+windows-gui/bin/
+windows-gui/obj/
+windows-installer/bin/
+windows-installer/obj/
+*.user
+*.suo
+.vs/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.jks
+*.keystore
+
+# Secrets, runtime data & logs
+*.key
+*.pem
+*.ppk
+*.p12
+*.db
+*.log
+store.json
+config.json
+.env
+.env.*
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
