@@ -235,9 +235,12 @@ func (s *Store) BindDevice(sess *Session, rawDeviceID, deviceName, platform, pub
 		return &cp, nil
 	}
 
-	// Allocate lowest available IP in 10.1.16.1 - 10.1.16.254
+	// Allocate lowest available IP in 10.1.16.1 - 10.1.16.254 (isolated per user account)
 	used := make(map[int]bool)
 	for _, d := range s.data.Devices {
+		if d.UserID != sess.UserID {
+			continue
+		}
 		ip := net.ParseIP(d.VirtualIP).To4()
 		if ip != nil && ip[0] == 10 && ip[1] == 1 && ip[2] == 16 {
 			used[int(ip[3])] = true
@@ -251,7 +254,7 @@ func (s *Store) BindDevice(sess *Session, rawDeviceID, deviceName, platform, pub
 		}
 	}
 	if assignedOctet == 0 {
-		return nil, errors.New("10.1.16.1-10.1.16.254 地址池已满")
+		return nil, errors.New("当前账号 10.1.16.1-10.1.16.254 地址池已满（单账号最多绑定 254 台设备）")
 	}
 
 	dev := &Device{
