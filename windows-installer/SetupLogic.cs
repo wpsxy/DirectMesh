@@ -8,12 +8,13 @@ namespace DirectMeshSetup;
 public static class SetupLogic
 {
     private const string AutoStartTaskName = "DirectMeshAutoStart";
+    private const string WinServiceName = "DirectMeshService";
     private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DirectMesh";
 
     public static void Install(string installDir, bool createDesktop, bool createStartMenu, bool enableAutoStart, Action<int, string> report)
     {
-        report(10, "正在关闭正在运行的旧版 DirectMesh...");
-        StopRunningProcesses();
+        report(10, "正在停止旧版服务与运行中的 DirectMesh...");
+        StopServiceAndProcesses();
 
         report(30, "正在创建安装目录并释放程序文件...");
         Directory.CreateDirectory(installDir);
@@ -42,14 +43,16 @@ public static class SetupLogic
             CreateShortcut(Path.Combine(startDir, "卸载 DirectMesh.lnk"), uninstTarget, "--uninstall", installDir, "卸载 DirectMesh");
         }
 
-        report(80, enableAutoStart ? "正在配置 Windows 开机自动启动..." : "正在清理旧开机自启项...");
-        SetAutoStart(enableAutoStart, exeTarget);
+        report(78, enableAutoStart
+            ? "正在注册并启动 Windows 系统服务（开机未登录可自动组网）..."
+            : "正在清理旧版系统服务与自启项...");
+        ConfigureWindowsService(enableAutoStart, exeTarget);
 
         report(92, "正在注册 Windows 卸载程序信息...");
         using (var key = Registry.LocalMachine.CreateSubKey(UninstallRegPath))
         {
             key.SetValue("DisplayName", "DirectMesh 纯直连虚拟组网");
-            key.SetValue("DisplayVersion", "1.2.0");
+            key.SetValue("DisplayVersion", "1.3.0");
             key.SetValue("Publisher", "DirectMesh Author (wpsxy800@gmail.com)");
             key.SetValue("InstallLocation", installDir);
             key.SetValue("DisplayIcon", exeTarget);
@@ -79,7 +82,7 @@ public static class SetupLogic
     public static void RunInteractiveUninstall()
     {
         var ans = MessageBox.Show(
-            "确定要卸载 DirectMesh 并移除开机自动启动项吗？",
+            "确定要卸载 DirectMesh 并移除 Windows 系统服务与开机自启项吗？",
             "卸载 DirectMesh",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -87,8 +90,22 @@ public static class SetupLogic
 
         try
         {
-            StopRunningProcesses();
-            SetAutoStart(false, "");
+            string? installDir = null;
+            using (var key = Registry.LocalMachine.OpenSubKey(UninstallRegPath))
+            {
+                installDir = key?.GetValue("InstallLocation") as string;
+            }
+            string installedExe = string.IsNullOrWhiteSpace(installDir) ? "" : Path.Combine(installDir, "DirectMesh.exe");
+            ConfigureWindowsService(false, installedExe);
+            StopServiceAndProcesses();
+
+            string svcDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "DirectMesh", "service");
+            if (Directory.Exists(svcDir))
+            {
+                try { Directory.Delete(svcDir, recursive: true); } catch { }
+            }
 
             string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "DirectMesh.lnk");
             if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
@@ -96,11 +113,6 @@ public static class SetupLogic
             string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "DirectMesh");
             if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
 
-            string? installDir = null;
-            using (var key = Registry.LocalMachine.OpenSubKey(UninstallRegPath))
-            {
-                installDir = key?.GetValue("InstallLocation") as string;
-            }
             Registry.LocalMachine.DeleteSubKeyTree(UninstallRegPath, throwOnMissingSubKey: false);
 
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
@@ -115,7 +127,7 @@ public static class SetupLogic
                 });
             }
 
-            MessageBox.Show("DirectMesh 已成功卸载。", "卸载完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("DirectMesh 及后台系统服务已成功卸载。", "卸载完成", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -123,8 +135,10 @@ public static class SetupLogic
         }
     }
 
-    private static void StopRunningProcesses()
+    private static void StopServiceAndProcesses()
     {
+        RunHidden("sc.exe", $"stop \"{WinServiceName}\"", 8000);
+        Thread.Sleep(500);
         foreach (var name in new[] { "DirectMesh", "directmesh-core" })
         {
             foreach (var p in Process.GetProcessesByName(name))
@@ -149,19 +163,52 @@ public static class SetupLogic
         s.CopyTo(fs);
     }
 
-    private static void SetAutoStart(bool enable, string exePath)
+    private static void ConfigureWindowsService(bool enable, string exePath)
     {
-        string args = enable
-            ? $"/Create /TN \"{AutoStartTaskName}\" /SC ONLOGON /RL HIGHEST /TR \"\\\"{exePath}\\\" --minimized\" /F"
-            : $"/Delete /TN \"{AutoStartTaskName}\" /F";
-        var p = Process.Start(new ProcessStartInfo
+        // Always clean up legacy scheduled task from <= v1.2.2
+        RunHidden("schtasks.exe", $"/Delete /TN \"{AutoStartTaskName}\" /F", 4000);
+
+        if (enable)
         {
-            FileName = "schtasks.exe",
-            Arguments = args,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        });
-        p?.WaitForExit(5000);
+            if (!File.Exists(exePath))
+                throw new FileNotFoundException("未找到安装程序主文件：" + exePath);
+
+            int code = RunHidden(exePath, "--install-service", 20000);
+            if (code != 0)
+            {
+                throw new Exception("注册 Windows 系统服务失败（请以管理员身份运行安装程序）。");
+            }
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+            {
+                RunHidden(exePath, "--uninstall-service", 15000);
+            }
+            RunHidden("sc.exe", $"stop \"{WinServiceName}\"", 6000);
+            RunHidden("sc.exe", $"delete \"{WinServiceName}\"", 6000);
+        }
+    }
+
+    private static int RunHidden(string fileName, string args, int timeoutMs)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (p == null) return -1;
+            p.WaitForExit(timeoutMs);
+            return p.ExitCode;
+        }
+        catch
+        {
+            return -1;
+        }
     }
 
     private static void CreateShortcut(string lnkPath, string targetPath, string arguments, string workDir, string description)

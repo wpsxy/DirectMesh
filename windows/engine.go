@@ -65,6 +65,7 @@ type LogEntry struct {
 type EngineStatus struct {
 	LoggedIn    bool           `json:"logged_in"`
 	Connected   bool           `json:"connected"`
+	ServiceMode bool           `json:"service_mode"`
 	WSConnected bool           `json:"ws_connected"`
 	TunActive   bool           `json:"tun_active"`
 	TunError    string         `json:"tun_error"`
@@ -87,6 +88,7 @@ type Engine struct {
 
 	mu           sync.RWMutex
 	running      bool
+	serviceMode  bool
 	wsConnected  bool
 	tunActive    bool
 	tunError     string
@@ -1001,6 +1003,7 @@ func (e *Engine) Status() EngineStatus {
 	st := EngineStatus{
 		LoggedIn:    e.cfg.Token != "",
 		Connected:   e.running,
+		ServiceMode: e.serviceMode,
 		WSConnected: e.wsConnected,
 		TunActive:   e.tunActive,
 		TunError:    e.tunError,

@@ -16,10 +16,42 @@ public sealed class CoreBridge : IDisposable
     private IntPtr _jobHandle = IntPtr.Zero;
     private string _baseUrl = "";
 
-    public bool IsRunning => _coreProc != null && !_coreProc.HasExited;
+    public bool IsServiceMode { get; private set; }
+    public bool IsRunning => IsServiceMode || (_coreProc != null && !_coreProc.HasExited);
 
     public async Task StartAsync()
     {
+        AutoStartHelper.MigrateLegacyConfigIfNeeded();
+
+        // 1. Prefer attaching to installed Windows Service (DirectMeshService) so we never clash on Wintun
+        if (AutoStartHelper.IsServiceInstalled())
+        {
+            if (!AutoStartHelper.IsServiceRunning())
+            {
+                await Task.Run(() => AutoStartHelper.EnsureServiceStarted());
+            }
+            if (await ProbeApiAsync(AutoStartHelper.ServiceBaseUrl, 20))
+            {
+                _baseUrl = AutoStartHelper.ServiceBaseUrl;
+                IsServiceMode = true;
+                return;
+            }
+        }
+        else if (await ProbeApiAsync(AutoStartHelper.ServiceBaseUrl, 1))
+        {
+            // Attach if an external core daemon is already listening on 127.0.0.1:18620
+            _baseUrl = AutoStartHelper.ServiceBaseUrl;
+            IsServiceMode = true;
+            return;
+        }
+
+        // 2. Fallback: start managed local child process (portable mode)
+        await StartLocalProcessAsync();
+    }
+
+    private async Task StartLocalProcessAsync()
+    {
+        IsServiceMode = false;
         var port = FindFreePort();
         _baseUrl = $"http://127.0.0.1:{port}";
 
@@ -28,7 +60,7 @@ public sealed class CoreBridge : IDisposable
         var psi = new ProcessStartInfo
         {
             FileName = corePath,
-            Arguments = $"--nogui --ui 127.0.0.1:{port}",
+            Arguments = $"--nogui --ui 127.0.0.1:{port} --config \"{AutoStartHelper.ServiceConfigPath}\"",
             WorkingDirectory = workDir,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -38,7 +70,6 @@ public sealed class CoreBridge : IDisposable
         _coreProc = Process.Start(psi) ?? throw new Exception("无法启动 directmesh-core.exe");
         BindToKillOnCloseJob(_coreProc);
 
-        // Wait until core local HTTP API responds
         for (int i = 0; i < 40; i++)
         {
             try
@@ -46,10 +77,7 @@ public sealed class CoreBridge : IDisposable
                 var r = await _http.GetAsync(_baseUrl + "/local/status");
                 if (r.IsSuccessStatusCode) return;
             }
-            catch
-            {
-                // still starting
-            }
+            catch { }
             if (_coreProc.HasExited)
                 throw new Exception($"核心引擎启动后意外退出 (exit code {_coreProc.ExitCode})");
             await Task.Delay(120);
@@ -57,27 +85,66 @@ public sealed class CoreBridge : IDisposable
         throw new Exception("等待核心引擎就绪超时");
     }
 
+    public async Task SwitchToServiceModeAsync()
+    {
+        // Stop local child process first so Wintun adapter is cleanly released before service starts
+        ShutdownLocalProcessOnly();
+        await Task.Delay(350);
+
+        await Task.Run(() => AutoStartHelper.InstallAndStartService(ExtractRuntimeTo));
+
+        if (!await ProbeApiAsync(AutoStartHelper.ServiceBaseUrl, 25))
+            throw new Exception("系统服务已安装，但未能连接到本地管理端口 127.0.0.1:18620");
+
+        _baseUrl = AutoStartHelper.ServiceBaseUrl;
+        IsServiceMode = true;
+    }
+
+    public async Task SwitchToLocalProcessModeAsync()
+    {
+        await Task.Run(() => AutoStartHelper.StopAndUninstallService());
+        IsServiceMode = false;
+        await Task.Delay(350);
+        await StartLocalProcessAsync();
+    }
+
+    private async Task<bool> ProbeApiAsync(string baseUrl, int attempts)
+    {
+        for (int i = 0; i < attempts; i++)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(900));
+                var r = await _http.GetAsync(baseUrl + "/local/status", cts.Token);
+                if (r.IsSuccessStatusCode) return true;
+            }
+            catch { }
+            if (i + 1 < attempts) await Task.Delay(200);
+        }
+        return false;
+    }
+
+    public static void ExtractRuntimeTo(string targetDir)
+    {
+        Directory.CreateDirectory(targetDir);
+        ExtractEmbeddedIfNeeded("DirectMeshGui.Embedded.directmesh-core.exe", Path.Combine(targetDir, "directmesh-core.exe"));
+        ExtractEmbeddedIfNeeded("DirectMeshGui.Embedded.wintun.dll", Path.Combine(targetDir, "wintun.dll"));
+    }
+
     private static (string workDir, string corePath) EnsureRuntimeFiles()
     {
-        // Prefer co-located files if both exist next to DirectMesh.exe
         var exeDir = AppContext.BaseDirectory;
         var localCore = Path.Combine(exeDir, "directmesh-core.exe");
         var localWintun = Path.Combine(exeDir, "wintun.dll");
         if (File.Exists(localCore) && File.Exists(localWintun))
             return (exeDir, localCore);
 
-        // Extract embedded core + wintun.dll into %LOCALAPPDATA%\DirectMesh\runtime
         var runtimeDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DirectMesh", "runtime");
-        Directory.CreateDirectory(runtimeDir);
+        ExtractRuntimeTo(runtimeDir);
 
         var corePath = Path.Combine(runtimeDir, "directmesh-core.exe");
-        var wintunPath = Path.Combine(runtimeDir, "wintun.dll");
-
-        ExtractEmbeddedIfNeeded("DirectMeshGui.Embedded.directmesh-core.exe", corePath);
-        ExtractEmbeddedIfNeeded("DirectMeshGui.Embedded.wintun.dll", wintunPath);
-
         if (!File.Exists(corePath))
             throw new FileNotFoundException($"无法释放核心引擎文件：{corePath}");
         return (runtimeDir, corePath);
@@ -126,9 +193,16 @@ public sealed class CoreBridge : IDisposable
 
     private async Task EnsureAliveAsync()
     {
+        if (IsServiceMode)
+        {
+            if (await ProbeApiAsync(_baseUrl, 1)) return;
+            // Service may have been stopped manually; try restarting or fall back
+            await StartAsync();
+            return;
+        }
         if (!IsRunning)
         {
-            Shutdown();
+            ShutdownLocalProcessOnly();
             await StartAsync();
         }
     }
@@ -171,8 +245,7 @@ public sealed class CoreBridge : IDisposable
         }
         catch (HttpRequestException)
         {
-            // Core may have exited unexpectedly; restart once and retry
-            Shutdown();
+            if (!IsServiceMode) ShutdownLocalProcessOnly();
             await StartAsync();
             var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
             resp = await _http.PostAsync(_baseUrl + path, content);
@@ -186,11 +259,11 @@ public sealed class CoreBridge : IDisposable
         return JsonSerializer.Deserialize<T>(text)!;
     }
 
-    public void Shutdown()
+    private void ShutdownLocalProcessOnly()
     {
         try
         {
-            if (IsRunning)
+            if (!IsServiceMode && _coreProc != null && !_coreProc.HasExited && !string.IsNullOrEmpty(_baseUrl))
             {
                 _http.PostAsync(_baseUrl + "/local/disconnect", new StringContent("{}", Encoding.UTF8, "application/json"))
                      .Wait(1500);
@@ -207,6 +280,7 @@ public sealed class CoreBridge : IDisposable
             }
         }
         catch { }
+        _coreProc = null;
 
         if (_jobHandle != IntPtr.Zero)
         {
@@ -215,13 +289,25 @@ public sealed class CoreBridge : IDisposable
         }
     }
 
+    public void Shutdown(bool stopBackgroundService = false)
+    {
+        if (IsServiceMode)
+        {
+            if (stopBackgroundService)
+            {
+                try { AutoStartHelper.StopServiceInternal(); } catch { }
+            }
+            return;
+        }
+        ShutdownLocalProcessOnly();
+    }
+
     public void Dispose()
     {
-        Shutdown();
+        Shutdown(stopBackgroundService: false);
         _http.Dispose();
     }
 
-    // Windows Job Object ensures child core process dies immediately if GUI terminates unexpectedly
     private void BindToKillOnCloseJob(Process proc)
     {
         try

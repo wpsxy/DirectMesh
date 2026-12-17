@@ -43,7 +43,7 @@
                           Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,9"/>
                 <CheckBox x:Name="CbStartMenu" Content="创建开始菜单程序组（含卸载入口）" IsChecked="True"
                           Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,9"/>
-                <CheckBox x:Name="CbAutoStart" Content="开机自动启动（登录 Windows 后静默托盘运行并自动组网）" IsChecked="True"
+                <CheckBox x:Name="CbAutoStart" Content="注册为 Windows 系统服务（开机未登录系统账户自动组网，推荐）" IsChecked="True"
                           Foreground="#38BDF8" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,9"/>
                 <CheckBox x:Name="CbLaunchNow" Content="安装完成后立即启动 DirectMesh" IsChecked="True"
                           Foreground="#E2E8F0" FontSize="13" Margin="0,0,0,12"/>

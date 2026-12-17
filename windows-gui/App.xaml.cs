@@ -10,6 +10,37 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Silent service management CLI flags (used by installer/uninstaller & scripts)
+        if (e.Args.Any(a => a.Equals("--install-service", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                AutoStartHelper.InstallAndStartService(CoreBridge.ExtractRuntimeTo);
+                Environment.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                Environment.Exit(1);
+            }
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--uninstall-service", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                AutoStartHelper.StopAndUninstallService();
+                Environment.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                Environment.Exit(1);
+            }
+            return;
+        }
+
         _singleInstanceMutex = new Mutex(true, "Global\\DirectMesh_Windows_GUI_SingleInstance", out bool createdNew);
         if (!createdNew)
         {

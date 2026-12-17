@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayConnectItem;
     private Forms.ToolStripMenuItem? _trayVipItem;
+    private Forms.ToolStripMenuItem? _trayExitItem;
+    private Forms.ToolStripMenuItem? _trayStopServiceItem;
     private EngineStatusDto? _lastStatus;
     private bool _exiting = false;
     private bool _trayHintShown = false;
@@ -53,7 +55,11 @@ public partial class MainWindow : Window
         try
         {
             await _core.StartAsync();
-            Dispatcher.Invoke(() => LoadingPanel.Visibility = Visibility.Collapsed);
+            Dispatcher.Invoke(() =>
+            {
+                LoadingPanel.Visibility = Visibility.Collapsed;
+                UpdateServiceModeIndicator();
+            });
             var st = await _core.GetStatusAsync();
             if (st != null)
             {
@@ -96,7 +102,13 @@ public partial class MainWindow : Window
         menu.Items.Add(_trayConnectItem);
         menu.Items.Add("简介与使用说明", null, (_, _) => Dispatcher.Invoke(ShowAboutDialog));
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("彻底退出 DirectMesh", null, (_, _) => ExitApplication());
+        _trayExitItem = new Forms.ToolStripMenuItem("彻底退出 DirectMesh", null, (_, _) => ExitApplication(stopBackgroundService: false));
+        menu.Items.Add(_trayExitItem);
+        _trayStopServiceItem = new Forms.ToolStripMenuItem("停止后台系统服务并退出", null, (_, _) => ExitApplication(stopBackgroundService: true))
+        {
+            Visible = false
+        };
+        menu.Items.Add(_trayStopServiceItem);
 
         _trayIcon = new Forms.NotifyIcon
         {
@@ -158,7 +170,31 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void ExitApplication()
+    private void UpdateServiceModeIndicator()
+    {
+        bool svcMode = _core.IsServiceMode || (_lastStatus?.ServiceMode == true);
+        CbAutoStart.IsChecked = AutoStartHelper.IsServiceInstalled();
+        if (svcMode)
+        {
+            TxtModeBadge.Text = "● 系统服务运行中（未登录可组网）";
+            TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
+            ModeBadgeBorder.Background = new SolidColorBrush(Color.FromRgb(12, 45, 32));
+            ModeBadgeBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(34, 197, 94));
+            if (_trayExitItem != null) _trayExitItem.Text = "关闭界面（后台服务保持组网）";
+            if (_trayStopServiceItem != null) _trayStopServiceItem.Visible = true;
+        }
+        else
+        {
+            TxtModeBadge.Text = "● 本地进程模式";
+            TxtModeBadge.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+            ModeBadgeBorder.Background = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            ModeBadgeBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+            if (_trayExitItem != null) _trayExitItem.Text = "彻底退出 DirectMesh";
+            if (_trayStopServiceItem != null) _trayStopServiceItem.Visible = false;
+        }
+    }
+
+    private void ExitApplication(bool stopBackgroundService = false)
     {
         _exiting = true;
         _pollTimer.Stop();
@@ -168,6 +204,7 @@ public partial class MainWindow : Window
             _trayIcon.Dispose();
             _trayIcon = null;
         }
+        _core.Shutdown(stopBackgroundService);
         _core.Dispose();
         System.Windows.Application.Current.Shutdown();
     }
@@ -186,6 +223,7 @@ public partial class MainWindow : Window
     private void RenderStatus(EngineStatusDto s)
     {
         _lastStatus = s;
+        UpdateServiceModeIndicator();
 
         if (!s.LoggedIn)
         {
@@ -639,17 +677,58 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CbAutoStart_Click(object sender, RoutedEventArgs e)
+    private async void CbAutoStart_Click(object sender, RoutedEventArgs e)
     {
         bool want = CbAutoStart.IsChecked == true;
+        CbAutoStart.IsEnabled = false;
+        _pollTimer.Stop();
         try
         {
-            AutoStartHelper.SetEnabled(want);
+            if (want)
+            {
+                TxtModeBadge.Text = "正在注册并启动系统服务...";
+                await _core.SwitchToServiceModeAsync();
+                var st = await _core.GetStatusAsync();
+                if (st != null) RenderStatus(st);
+                System.Windows.MessageBox.Show(
+                    "已成功注册并启动 Windows 系统服务（DirectMeshService）！\n\n" +
+                    "• 电脑/服务器重启停在 Windows 登录界面、不登录系统账户也会自动后台组网；\n" +
+                    "• 关闭或退出本图形界面后，后台服务仍会保持 10.1.16.x 组网在线；\n" +
+                    "• 配置文件路径：C:\\ProgramData\\DirectMesh\\config.json。",
+                    "系统服务已启用",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            else
+            {
+                TxtModeBadge.Text = "正在停止并移除系统服务...";
+                await _core.SwitchToLocalProcessModeAsync();
+                var st = await _core.GetStatusAsync();
+                if (st != null)
+                {
+                    RenderStatus(st);
+                    if (st.LoggedIn && !st.Connected)
+                    {
+                        try { RenderStatus(await _core.ConnectAsync()); } catch { }
+                    }
+                }
+                System.Windows.MessageBox.Show(
+                    "已移除 Windows 系统服务并切回本地进程模式。",
+                    "系统服务已关闭",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
         }
         catch (Exception ex)
         {
-            CbAutoStart.IsChecked = !want;
-            System.Windows.MessageBox.Show(ex.Message, "开机自启设置失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            CbAutoStart.IsChecked = AutoStartHelper.IsServiceInstalled();
+            System.Windows.MessageBox.Show(ex.Message, "系统服务设置失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateServiceModeIndicator();
+            CbAutoStart.IsEnabled = true;
+            _pollTimer.Start();
         }
     }
 
@@ -703,8 +782,8 @@ public partial class MainWindow : Window
             "1. 首次使用点击“注册新账号”并绑定本机，自动获取 10.1.16.x 虚拟 IP。\n" +
             "2. 在其他 Windows、Linux 或 Android 设备上使用同一账号登录绑定。\n" +
             "3. 登录成功后自动开始 6 路直连竞速，连通后即可通过 10.1.16.x 互相访问远程桌面、SSH、文件共享、局域网游戏或内网服务。\n" +
-            "4. 勾选右上角“开机自启”后，每次开机将自动静默启动至托盘并连接组网。\n" +
-            "5. 点击关闭按钮自动最小化至右下角系统托盘，右键托盘图标可彻底退出。\n\n" +
+            "4. 勾选右上角“系统服务自启(未登录可用)”后，核心进程将注册为 Windows 系统服务（DirectMeshService，LocalSystem 权限），电脑或服务器重启停在 Windows 登录界面、无需登录操作系统账户即可自动完成组网；关闭图形界面也不会中断组网。\n" +
+            "5. 点击关闭按钮自动最小化至右下角系统托盘，右键托盘图标可快速启停、关闭界面或停止后台服务。\n\n" +
             "【三、联系与反馈】\n" +
             "联系邮箱：wpsxy800@gmail.com\n" +
             "版权声明：本软件完全免费 可以自由复制传播，版权归原作者所有。";

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
@@ -28,25 +27,30 @@ func main() {
 	loginPass := flag.String("login-pass", "", "Optional CLI login password")
 	regMode := flag.Bool("register", false, "Register instead of login when using --login-user")
 	devName := flag.String("device-name", "", "Optional custom device name")
+	serviceCmd := flag.String("service", "", "Windows service action: install | uninstall | start | stop | status")
 	flag.Parse()
 
-	fmt.Println("================================================================")
-	fmt.Printf("  DirectMesh 纯直连虚拟组网 (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
-	fmt.Println("  本软件完全免费 可以自由复制传播，版权归原作者所有")
-	fmt.Println("  联系邮箱：wpsxy800@gmail.com")
-	fmt.Println("================================================================")
+	ensureServiceWorkingDir()
 
 	cfgPath := *cfgFile
 	if cfgPath == "" {
-		if runtime.GOOS == "linux" && os.Geteuid() == 0 {
-			cfgPath = "/etc/directmesh/config.json"
-		} else {
-			appData, err := os.UserConfigDir()
-			if err != nil {
-				appData = "."
-			}
-			cfgPath = filepath.Join(appData, "DirectMesh", "config.json")
+		cfgPath = defaultConfigPathOnPlatform()
+	}
+
+	if *serviceCmd != "" {
+		if err := handleServiceCommand(*serviceCmd, *uiAddr, cfgPath); err != nil {
+			log.Fatalf("服务操作失败: %v", err)
 		}
+		return
+	}
+
+	inService := isRunningAsService()
+	if !inService {
+		fmt.Println("================================================================")
+		fmt.Printf("  DirectMesh 纯直连虚拟组网 (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
+		fmt.Println("  本软件完全免费 可以自由复制传播，版权归原作者所有")
+		fmt.Println("  联系邮箱：wpsxy800@gmail.com")
+		fmt.Println("================================================================")
 	}
 
 	engine, err := NewEngine(cfgPath)
@@ -69,7 +73,7 @@ func main() {
 		}
 	}
 
-	if *autoConnect && engine.cfg.Token != "" {
+	if !inService && *autoConnect && engine.cfg.Token != "" {
 		if err := engine.Connect(); err != nil {
 			engine.AddLog("ERROR", "自动连接失败: "+err.Error())
 		}
@@ -164,6 +168,15 @@ func main() {
 		log.Fatalf("监听本地 UI 端口 %s 失败: %v", *uiAddr, err)
 	}
 	uiURL := "http://" + ln.Addr().String()
+	srv := &http.Server{Handler: mux}
+
+	if inService {
+		if err := runAsWindowsService(engine, srv, func() error { return srv.Serve(ln) }); err != nil {
+			log.Fatalf("Windows 服务运行异常: %v", err)
+		}
+		return
+	}
+
 	fmt.Printf("DirectMesh 本地控制界面已启动: %s\n", uiURL)
 
 	if !*noGUI {
@@ -173,7 +186,6 @@ func main() {
 		}()
 	}
 
-	srv := &http.Server{Handler: mux}
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)

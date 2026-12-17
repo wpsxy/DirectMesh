@@ -59,6 +59,7 @@ public class EngineStatusDto
 {
     [JsonPropertyName("logged_in")] public bool LoggedIn { get; set; }
     [JsonPropertyName("connected")] public bool Connected { get; set; }
+    [JsonPropertyName("service_mode")] public bool ServiceMode { get; set; }
     [JsonPropertyName("ws_connected")] public bool WSConnected { get; set; }
     [JsonPropertyName("tun_active")] public bool TunActive { get; set; }
     [JsonPropertyName("tun_error")] public string TunError { get; set; } = "";
