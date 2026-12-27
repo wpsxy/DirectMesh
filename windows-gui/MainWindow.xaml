@@ -33,9 +33,9 @@
             </DockPanel>
         </Border>
 
-        <!-- 顶部栏 -->
-        <DockPanel Grid.Row="1" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+        <!-- 顶部栏（双行布局，高 DPI / 任意窗口宽度下绝不裁切按钮） -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
                 <Border Width="42" Height="42" CornerRadius="12" Margin="0,0,12,0">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -59,24 +59,29 @@
                 </StackPanel>
             </StackPanel>
 
-            <StackPanel x:Name="TopActionBar" Orientation="Horizontal" DockPanel.Dock="Right"
-                        HorizontalAlignment="Right" VerticalAlignment="Center">
-                <CheckBox x:Name="CbAutoStart" Content="系统服务自启(未登录可用)" Foreground="#7DD3FC" FontSize="12.5"
-                          FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" Cursor="Hand"
-                          ToolTip="注册为 Windows 系统服务（DirectMeshService），电脑/服务器重启停在登录界面、不登录系统账户也能自动完成组网"
-                          Click="CbAutoStart_Click"/>
-                <Button x:Name="BtnSplitTunnel" Content="应用分流" Style="{StaticResource SecBtn}"
-                        Click="BtnSplitTunnel_Click" Margin="0,0,8,0"
-                        ToolTip="配置哪些应用走 DirectMesh、哪些应用强制直连"/>
-                <Button Content="简介与说明" Style="{StaticResource SecBtn}"
-                        Click="BtnAbout_Click" Margin="0,0,8,0"/>
-                <Button x:Name="BtnConnectToggle" Content="启动组网" Style="{StaticResource OkBtn}"
-                        Click="BtnConnectToggle_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
-                <Button x:Name="BtnLogout" Content="退出账号" Style="{StaticResource SecBtn}"
-                        Click="BtnLogout_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
-                <Button Content="最小化托盘" Style="{StaticResource SecBtn}" Click="BtnMinimizeTray_Click"/>
-            </StackPanel>
-        </DockPanel>
+            <Border Background="#111827" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="12,8">
+                <DockPanel x:Name="TopActionBar" LastChildFill="False">
+                    <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <CheckBox x:Name="CbAutoStart" Content="系统服务自启(未登录可用)" Foreground="#7DD3FC" FontSize="12.5"
+                                  FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" Cursor="Hand"
+                                  ToolTip="注册为 Windows 系统服务（DirectMeshService），电脑/服务器重启停在登录界面、不登录系统账户也能自动完成组网"
+                                  Click="CbAutoStart_Click"/>
+                        <Button x:Name="BtnSplitTunnel" Content="应用分流" Style="{StaticResource ModernBtn}"
+                                Click="BtnSplitTunnel_Click" Margin="0,0,8,0"
+                                ToolTip="配置哪些应用走 DirectMesh、哪些应用强制直连"/>
+                        <Button Content="简介与说明" Style="{StaticResource SecBtn}"
+                                Click="BtnAbout_Click" Margin="0,0,8,0"/>
+                    </WrapPanel>
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="BtnConnectToggle" Content="启动组网" Style="{StaticResource OkBtn}"
+                                Click="BtnConnectToggle_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button x:Name="BtnLogout" Content="退出账号" Style="{StaticResource SecBtn}"
+                                Click="BtnLogout_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button Content="最小化托盘" Style="{StaticResource SecBtn}" Click="BtnMinimizeTray_Click"/>
+                    </WrapPanel>
+                </DockPanel>
+            </Border>
+        </StackPanel>
 
         <!-- 警告横幅 -->
         <Border x:Name="BannerBox" Grid.Row="2" CornerRadius="10" Padding="12,9" Margin="0,0,0,10"

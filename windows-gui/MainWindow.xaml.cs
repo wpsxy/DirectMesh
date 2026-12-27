@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Forms.ToolStripSeparator());
         _trayConnectItem = new Forms.ToolStripMenuItem("启动组网", null, async (_, _) => await ToggleConnectAsync());
         menu.Items.Add(_trayConnectItem);
+        menu.Items.Add("应用分流设置...", null, (_, _) => Dispatcher.Invoke(() => { RestoreFromTray(); BtnSplitTunnel_Click(this, new RoutedEventArgs()); }));
         menu.Items.Add("简介与使用说明", null, (_, _) => Dispatcher.Invoke(ShowAboutDialog));
         menu.Items.Add(new Forms.ToolStripSeparator());
         _trayExitItem = new Forms.ToolStripMenuItem("彻底退出 DirectMesh", null, (_, _) => ExitApplication(stopBackgroundService: false));
