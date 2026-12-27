@@ -1,16 +1,23 @@
 package com.directmesh.app
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEndpoints: TextView
     private lateinit var btnToggleVpn: Button
     private lateinit var btnLogout: Button
+    private lateinit var btnSplitApps: Button
     private lateinit var rvPeers: RecyclerView
     private lateinit var tvEmptyPeers: TextView
     private lateinit var tvLogs: TextView
@@ -81,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         tvEndpoints = findViewById(R.id.tvEndpoints)
         btnToggleVpn = findViewById(R.id.btnToggleVpn)
         btnLogout = findViewById(R.id.btnLogout)
+        btnSplitApps = findViewById(R.id.btnSplitApps)
         rvPeers = findViewById(R.id.rvPeers)
         tvEmptyPeers = findViewById(R.id.tvEmptyPeers)
         tvLogs = findViewById(R.id.tvLogs)
@@ -93,6 +102,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnLogin).setOnClickListener { doAuth("login") }
         findViewById<Button>(R.id.btnRegister).setOnClickListener { doAuth("register") }
         findViewById<Button>(R.id.btnAbout).setOnClickListener { showAboutDialog() }
+        btnSplitApps.setOnClickListener { showSplitAppsDialog() }
+        refreshSplitButtonText()
 
         btnToggleVpn.setOnClickListener {
             if (DirectMeshVpnService.uiState.value.vpnRunning) {
@@ -149,6 +160,168 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshSplitButtonText() {
+        val (mode, apps) = DirectMeshVpnService.getSplitConfig(this)
+        btnSplitApps.text = when (mode) {
+            "whitelist" -> "分流(白·${apps.size})"
+            "blacklist" -> "分流(排·${apps.size})"
+            else -> "应用分流"
+        }
+    }
+
+    private data class InstalledAppEntry(
+        val label: String,
+        val pkg: String,
+        val isSystem: Boolean
+    )
+
+    private fun showSplitAppsDialog() {
+        val (curMode, curApps) = DirectMeshVpnService.getSplitConfig(this)
+        val selected = curApps.toMutableSet()
+
+        val dp = resources.displayMetrics.density
+        val pad = (14 * dp).toInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val rg = RadioGroup(this)
+        val rbAll = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "智能默认（仅 10.1.16.x 走 DM，其他直连）"
+            isChecked = curMode == "all"
+        }
+        val rbWhite = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "白名单（仅勾选的应用走 DM，其他全部直连）"
+            isChecked = curMode == "whitelist"
+        }
+        val rbBlack = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "黑名单（勾选的应用强制直连绕过 DM）"
+            isChecked = curMode == "blacklist"
+        }
+        rg.addView(rbAll)
+        rg.addView(rbWhite)
+        rg.addView(rbBlack)
+        container.addView(rg)
+
+        val etSearch = EditText(this).apply {
+            hint = "搜索应用名称或包名..."
+            setSingleLine(true)
+        }
+        container.addView(etSearch)
+
+        val cbShowSystem = CheckBox(this).apply {
+            text = "显示系统内置应用"
+            isChecked = false
+        }
+        container.addView(cbShowSystem)
+
+        val tvHint = TextView(this).apply {
+            text = "正在加载已安装应用..."
+            textSize = 12f
+            setPadding(0, (4 * dp).toInt(), 0, (6 * dp).toInt())
+        }
+        container.addView(tvHint)
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (300 * dp).toInt()
+            )
+            addView(listBox)
+        }
+        container.addView(scroll)
+
+        var allApps: List<InstalledAppEntry> = emptyList()
+
+        fun renderAppList() {
+            val q = etSearch.text.toString().trim().lowercase()
+            val showSys = cbShowSystem.isChecked
+            val filtered = allApps.filter { app ->
+                (showSys || !app.isSystem || selected.contains(app.pkg)) &&
+                    (q.isEmpty() || app.label.lowercase().contains(q) || app.pkg.lowercase().contains(q))
+            }.sortedWith(compareByDescending<InstalledAppEntry> { selected.contains(it.pkg) }.thenBy { it.label.lowercase() })
+
+            tvHint.text = "已勾选 ${selected.size} 个应用（当前显示 ${filtered.size} 个）"
+            listBox.removeAllViews()
+            for (app in filtered) {
+                val cb = CheckBox(this).apply {
+                    text = "${app.label}\n${app.pkg}"
+                    textSize = 13f
+                    isChecked = selected.contains(app.pkg)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selected.add(app.pkg) else selected.remove(app.pkg)
+                        tvHint.text = "已勾选 ${selected.size} 个应用（当前显示 ${filtered.size} 个）"
+                    }
+                }
+                listBox.addView(cb)
+            }
+        }
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderAppList() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        cbShowSystem.setOnCheckedChangeListener { _, _ -> renderAppList() }
+
+        val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("应用分流控制")
+            .setView(container)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("清空勾选", null)
+            .setPositiveButton("保存并立即生效") { _, _ ->
+                val newMode = when {
+                    rbWhite.isChecked -> "whitelist"
+                    rbBlack.isChecked -> "blacklist"
+                    else -> "all"
+                }
+                DirectMeshVpnService.saveSplitConfig(this, newMode, selected)
+                refreshSplitButtonText()
+                if (DirectMeshVpnService.uiState.value.vpnRunning) {
+                    val reload = Intent(this, DirectMeshVpnService::class.java).apply {
+                        action = DirectMeshVpnService.ACTION_RELOAD_SPLIT
+                    }
+                    startService(reload)
+                    Toast.makeText(this, "应用分流规则已保存并重新生效", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "应用分流规则已保存，启动组网后生效", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .create()
+
+        dlg.setOnShowListener {
+            dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                selected.clear()
+                renderAppList()
+            }
+        }
+        dlg.show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val pm = packageManager
+            val loaded = pm.getInstalledApplications(0)
+                .filter { it.packageName != packageName }
+                .map { info ->
+                    val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                    val label = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
+                    InstalledAppEntry(label, info.packageName, isSys)
+                }
+            withContext(Dispatchers.Main) {
+                allApps = loaded
+                renderAppList()
+            }
+        }
+    }
+
     private fun showAboutDialog() {
         val msg = "★ 本软件完全免费 可以自由复制传播，版权归原作者所有\n\n" +
             "【一、软件简介】\n" +
@@ -157,7 +330,8 @@ class MainActivity : AppCompatActivity() {
             "【二、使用说明】\n" +
             "1. 首次使用点击“注册账号”或使用已有账号登录绑定。\n" +
             "2. 同意系统 VPN 授权后，本机将自动分配 10.1.16.x 虚拟 IP。\n" +
-            "3. 同账号的 Windows / Linux / Android 设备会自动竞速建立直连，连通后可直接通过 10.1.16.x 互访。\n\n" +
+            "3. 同账号的 Windows / Linux / Android 设备会自动竞速建立直连，连通后可直接通过 10.1.16.x 互访。\n" +
+            "4. 点击顶部“应用分流”可自由选择白名单（仅指定应用走 DM，其他全直连）或黑名单（指定应用强制直连）。\n\n" +
             "【三、联系邮箱】\n" +
             "wpsxy800@gmail.com"
 

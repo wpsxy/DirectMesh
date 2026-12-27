@@ -163,6 +163,32 @@ func main() {
 		})
 	})
 
+	mux.HandleFunc("/local/split", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeLocalJSON(w, 405, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var req struct {
+			SplitMode string         `json:"split_mode"`
+			SplitApps []SplitAppRule `json:"split_apps"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeLocalJSON(w, 400, map[string]string{"error": "请求格式错误"})
+			return
+		}
+		if err := engine.SetSplitTunnel(req.SplitMode, req.SplitApps); err != nil {
+			writeLocalJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeLocalJSON(w, 200, engine.Status())
+	})
+
+	mux.HandleFunc("/local/processes", func(w http.ResponseWriter, r *http.Request) {
+		writeLocalJSON(w, 200, map[string]any{
+			"apps": ListRunningApps(),
+		})
+	})
+
 	ln, err := net.Listen("tcp", *uiAddr)
 	if err != nil {
 		log.Fatalf("监听本地 UI 端口 %s 失败: %v", *uiAddr, err)

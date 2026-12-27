@@ -55,11 +55,21 @@
                 android:textStyle="bold" />
 
             <Button
+                android:id="@+id/btnSplitApps"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#1E293B"
+                android:text="应用分流"
+                android:textColor="#4ADE80"
+                android:textSize="12sp" />
+
+            <Button
                 android:id="@+id/btnAbout"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:backgroundTint="#1E293B"
-                android:text="简介与说明"
+                android:text="简介"
                 android:textColor="#38BDF8"
                 android:textSize="12sp" />
         </LinearLayout>

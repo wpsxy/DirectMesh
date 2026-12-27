@@ -234,6 +234,23 @@ public sealed class CoreBridge : IDisposable
     public Task RetryPeerAsync(string deviceId) => PostJsonAsync<object>("/local/retry", new { device_id = deviceId });
     public Task<PingResultDto> PingAsync(string ip) => PostJsonAsync<PingResultDto>("/local/ping", new { ip });
 
+    public Task<EngineStatusDto> SetSplitTunnelAsync(string splitMode, List<SplitAppRuleDto> apps) =>
+        PostJsonAsync<EngineStatusDto>("/local/split", new
+        {
+            split_mode = splitMode,
+            split_apps = apps
+        });
+
+    public async Task<List<SplitAppRuleDto>> GetRunningAppsAsync()
+    {
+        await EnsureAliveAsync();
+        var resp = await _http.GetAsync(_baseUrl + "/local/processes");
+        resp.EnsureSuccessStatusCode();
+        var json = await resp.Content.ReadAsStringAsync();
+        var dto = JsonSerializer.Deserialize<RunningAppsResponseDto>(json);
+        return dto?.Apps ?? new List<SplitAppRuleDto>();
+    }
+
     private async Task<T> PostJsonAsync<T>(string path, object body)
     {
         await EnsureAliveAsync();

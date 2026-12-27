@@ -65,6 +65,9 @@
                           FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" Cursor="Hand"
                           ToolTip="注册为 Windows 系统服务（DirectMeshService），电脑/服务器重启停在登录界面、不登录系统账户也能自动完成组网"
                           Click="CbAutoStart_Click"/>
+                <Button x:Name="BtnSplitTunnel" Content="应用分流" Style="{StaticResource SecBtn}"
+                        Click="BtnSplitTunnel_Click" Margin="0,0,8,0"
+                        ToolTip="配置哪些应用走 DirectMesh、哪些应用强制直连"/>
                 <Button Content="简介与说明" Style="{StaticResource SecBtn}"
                         Click="BtnAbout_Click" Margin="0,0,8,0"/>
                 <Button x:Name="BtnConnectToggle" Content="启动组网" Style="{StaticResource OkBtn}"

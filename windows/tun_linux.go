@@ -87,7 +87,7 @@ func configureLinuxTunIP(ifaceName, virtualIP string) error {
 		{ipBin, "addr", "flush", "dev", ifaceName},
 		{ipBin, "addr", "add", virtualIP + "/24", "dev", ifaceName},
 		{ipBin, "link", "set", "dev", ifaceName, "mtu", fmt.Sprintf("%d", TunMTU), "up"},
-		{ipBin, "route", "replace", "10.1.16.0/24", "dev", ifaceName},
+		{ipBin, "route", "replace", "10.1.16.0/24", "dev", ifaceName, "metric", "500"},
 	}
 	for _, args := range cmds {
 		cmd := exec.Command(args[0], args[1:]...)

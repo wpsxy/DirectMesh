@@ -25,14 +25,16 @@ import (
 )
 
 type Config struct {
-	ServerURL  string `json:"server_url"`
-	DeviceID   string `json:"device_id"`
-	DeviceName string `json:"device_name"`
-	PrivateKey string `json:"private_key"`
-	PublicKey  string `json:"public_key"`
-	Username   string `json:"username"`
-	Token      string `json:"token"`
-	VirtualIP  string `json:"virtual_ip"`
+	ServerURL  string         `json:"server_url"`
+	DeviceID   string         `json:"device_id"`
+	DeviceName string         `json:"device_name"`
+	PrivateKey string         `json:"private_key"`
+	PublicKey  string         `json:"public_key"`
+	Username   string         `json:"username"`
+	Token      string         `json:"token"`
+	VirtualIP  string         `json:"virtual_ip"`
+	SplitMode  string         `json:"split_mode,omitempty"` // "all" | "whitelist" | "blacklist"
+	SplitApps  []SplitAppRule `json:"split_apps,omitempty"`
 }
 
 type Endpoints struct {
@@ -76,6 +78,8 @@ type EngineStatus struct {
 	VirtualIP   string         `json:"virtual_ip"`
 	STUNServer  string         `json:"stun_server"`
 	UPnPProto   string         `json:"upnp_proto"`
+	SplitMode   string         `json:"split_mode"`
+	SplitApps   []SplitAppRule `json:"split_apps"`
 	Endpoints   Endpoints      `json:"endpoints"`
 	Peers       []PeerSnapshot `json:"peers"`
 	Logs        []LogEntry     `json:"logs"`
@@ -115,6 +119,7 @@ type Engine struct {
 
 	peersByID map[string]*PeerSession
 	peersByIP map[string]*PeerSession
+	splitCtrl *SplitTunnelController
 
 	logsMu sync.Mutex
 	logs   []LogEntry
@@ -132,10 +137,12 @@ func NewEngine(cfgPath string) (*Engine, error) {
 		stunV6Ch:     make(chan *net.UDPAddr, 8),
 		peersByID:    make(map[string]*PeerSession),
 		peersByIP:    make(map[string]*PeerSession),
+		splitCtrl:    NewSplitTunnelController(),
 	}
 	if err := e.loadOrInitConfig(); err != nil {
 		return nil, err
 	}
+	e.splitCtrl.Configure(e.cfg.SplitMode, e.cfg.SplitApps, e.cfg.VirtualIP)
 	e.AddLog("INFO", fmt.Sprintf("DirectMesh (%s) 客户端已初始化 (设备ID: %s...)", runtime.GOOS, e.cfg.DeviceID[:10]))
 	return e, nil
 }
@@ -165,6 +172,7 @@ func (e *Engine) loadOrInitConfig() error {
 	if e.cfg.ServerURL == "" {
 		e.cfg.ServerURL = effectiveControlServerURL()
 	}
+	e.cfg.SplitMode = NormalizeSplitMode(e.cfg.SplitMode)
 	if len(e.cfg.DeviceID) != 32 {
 		b := make([]byte, 16)
 		_, _ = rand.Read(b)
@@ -450,6 +458,32 @@ func (e *Engine) Connect() error {
 	go e.wsLoop(ctx)
 	go e.keepaliveLoop(ctx)
 
+	e.mu.RLock()
+	sm, sa, vip := e.cfg.SplitMode, e.cfg.SplitApps, e.cfg.VirtualIP
+	e.mu.RUnlock()
+	e.splitCtrl.Configure(sm, sa, vip)
+
+	return nil
+}
+
+func (e *Engine) SetSplitTunnel(mode string, apps []SplitAppRule) error {
+	mode = NormalizeSplitMode(mode)
+	e.mu.Lock()
+	e.cfg.SplitMode = mode
+	e.cfg.SplitApps = append([]SplitAppRule(nil), apps...)
+	vip := e.cfg.VirtualIP
+	e.mu.Unlock()
+
+	e.splitCtrl.Configure(mode, apps, vip)
+	if err := e.saveConfig(); err != nil {
+		return err
+	}
+	modeLabel := map[string]string{
+		"all":       "智能默认（仅 10.1.16.x 走 DM，其他全部直连）",
+		"whitelist": fmt.Sprintf("白名单模式（仅 %d 个选定应用走 DM，其余直连）", len(apps)),
+		"blacklist": fmt.Sprintf("黑名单模式（%d 个选定应用强制直连，其余可走 DM）", len(apps)),
+	}[mode]
+	e.AddLog("INFO", "应用分流策略已更新并生效："+modeLabel)
 	return nil
 }
 
@@ -493,6 +527,7 @@ func (e *Engine) Disconnect() {
 	e.peersByID = make(map[string]*PeerSession)
 	e.peersByIP = make(map[string]*PeerSession)
 	e.mu.Unlock()
+	CleanupSplitFirewallRules()
 	e.AddLog("INFO", "已断开 DirectMesh 虚拟组网")
 }
 
@@ -518,6 +553,15 @@ func (e *Engine) tunReadLoop(ctx context.Context, tunDev *WinTunDevice) {
 			continue
 		}
 		dstIP := net.IPv4(pkt[16], pkt[17], pkt[18], pkt[19]).String()
+		if ok, app := e.splitCtrl.AllowOutboundPacket(pkt); !ok {
+			if e.splitCtrl.ShouldLogDrop(app) {
+				if app == "" {
+					app = "未在白名单的应用"
+				}
+				e.AddLog("INFO", fmt.Sprintf("应用分流已拦截 [%s] 访问 %s（强制直连绕过 DM）", app, dstIP))
+			}
+			continue
+		}
 		e.mu.RLock()
 		peer := e.peersByIP[dstIP]
 		e.mu.RUnlock()
@@ -1014,6 +1058,8 @@ func (e *Engine) Status() EngineStatus {
 		VirtualIP:   e.cfg.VirtualIP,
 		STUNServer:  "内置穿透服务（已隐藏）",
 		UPnPProto:   e.upnpProto,
+		SplitMode:   NormalizeSplitMode(e.cfg.SplitMode),
+		SplitApps:   append([]SplitAppRule(nil), e.cfg.SplitApps...),
 		Endpoints:   e.endpoints,
 		Peers:       peers,
 	}

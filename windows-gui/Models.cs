@@ -55,6 +55,17 @@ public class LogEntryDto
     [JsonPropertyName("msg")] public string Msg { get; set; } = "";
 }
 
+public class SplitAppRuleDto
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("path")] public string Path { get; set; } = "";
+}
+
+public class RunningAppsResponseDto
+{
+    [JsonPropertyName("apps")] public List<SplitAppRuleDto> Apps { get; set; } = new();
+}
+
 public class EngineStatusDto
 {
     [JsonPropertyName("logged_in")] public bool LoggedIn { get; set; }
@@ -70,6 +81,8 @@ public class EngineStatusDto
     [JsonPropertyName("virtual_ip")] public string VirtualIP { get; set; } = "";
     [JsonPropertyName("stun_server")] public string STUNServer { get; set; } = "";
     [JsonPropertyName("upnp_proto")] public string UPnPProto { get; set; } = "";
+    [JsonPropertyName("split_mode")] public string SplitMode { get; set; } = "all";
+    [JsonPropertyName("split_apps")] public List<SplitAppRuleDto> SplitApps { get; set; } = new();
     [JsonPropertyName("endpoints")] public EndpointsDto Endpoints { get; set; } = new();
     [JsonPropertyName("peers")] public List<PeerDto> Peers { get; set; } = new();
     [JsonPropertyName("logs")] public List<LogEntryDto> Logs { get; set; } = new();

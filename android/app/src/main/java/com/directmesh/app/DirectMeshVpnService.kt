@@ -55,7 +55,27 @@ class DirectMeshVpnService : VpnService() {
         const val ACTION_START = "com.directmesh.app.START"
         const val ACTION_STOP = "com.directmesh.app.STOP"
         const val ACTION_RETRY_PEER = "com.directmesh.app.RETRY_PEER"
+        const val ACTION_RELOAD_SPLIT = "com.directmesh.app.RELOAD_SPLIT"
         const val EXTRA_PEER_ID = "peer_id"
+
+        fun getSplitConfig(ctx: Context): Pair<String, Set<String>> {
+            val prefs = ctx.getSharedPreferences("directmesh_prefs", Context.MODE_PRIVATE)
+            val mode = prefs.getString("split_mode", "all") ?: "all"
+            val apps = prefs.getStringSet("split_apps", emptySet())?.toSet() ?: emptySet()
+            return Pair(mode, apps)
+        }
+
+        fun saveSplitConfig(ctx: Context, mode: String, packages: Set<String>) {
+            val norm = when (mode) {
+                "whitelist", "blacklist" -> mode
+                else -> "all"
+            }
+            val prefs = ctx.getSharedPreferences("directmesh_prefs", Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("split_mode", norm)
+                .putStringSet("split_apps", packages.toSet())
+                .apply()
+        }
         private const val CHANNEL_ID = "directmesh_vpn"
         private const val NOTIF_ID = 1001
         private val DEFAULT_SERVER_URL: String = BuildConfig.DEFAULT_SERVER_URL
@@ -328,6 +348,17 @@ class DirectMeshVpnService : VpnService() {
                 }
                 return START_STICKY
             }
+            ACTION_RELOAD_SPLIT -> {
+                scope.launch(Dispatchers.IO) {
+                    if (running) {
+                        addLog("INFO", "应用分流规则已更新，正在平滑重建 VPN 通道...")
+                        stopMesh()
+                        kotlinx.coroutines.delay(250)
+                        startMesh()
+                    }
+                }
+                return START_STICKY
+            }
             else -> {
                 // Must call startForeground quickly on main thread, then do ALL heavy work on IO thread!
                 try {
@@ -382,15 +413,54 @@ class DirectMeshVpnService : VpnService() {
             return
         }
 
-        // 1. Establish Android TUN interface (IPv4 10.1.16.0/24 + allowFamily AF_INET6 so device IPv6 stays active!)
+        // 1. Establish Android TUN interface (IPv4 10.1.16.0/24 + Per-App Split Tunneling)
         try {
             val builder = Builder()
                 .setSession("DirectMesh")
                 .addAddress(virtualIp, 24)
                 .addRoute("10.1.16.0", 24)
                 .setMtu(1280)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try { builder.setMetered(false) } catch (_: Exception) {}
+            }
             try { builder.allowFamily(OsConstants.AF_INET6) } catch (_: Exception) {}
-            try { builder.addDisallowedApplication(packageName) } catch (_: Exception) {}
+
+            val (splitMode, splitApps) = getSplitConfig(this)
+            when (splitMode) {
+                "whitelist" -> {
+                    var added = 0
+                    for (pkg in splitApps) {
+                        if (pkg == packageName) continue
+                        try {
+                            builder.addAllowedApplication(pkg)
+                            added++
+                        } catch (_: Exception) {}
+                    }
+                    if (added == 0) {
+                        // Empty whitelist: keep all other apps strictly direct by only attaching self
+                        try { builder.addAllowedApplication(packageName) } catch (_: Exception) {}
+                        addLog("INFO", "应用分流[白名单]：列表为空，当前所有第三方应用均强制直连")
+                    } else {
+                        addLog("INFO", "应用分流[白名单]：仅 $added 个选定应用走 DirectMesh，其余所有应用完全直连")
+                    }
+                }
+                "blacklist" -> {
+                    try { builder.addDisallowedApplication(packageName) } catch (_: Exception) {}
+                    var excluded = 0
+                    for (pkg in splitApps) {
+                        if (pkg == packageName) continue
+                        try {
+                            builder.addDisallowedApplication(pkg)
+                            excluded++
+                        } catch (_: Exception) {}
+                    }
+                    addLog("INFO", "应用分流[直连排除]：已排除 $excluded 个应用强制直连，其余可访问 10.1.16.x")
+                }
+                else -> {
+                    try { builder.addDisallowedApplication(packageName) } catch (_: Exception) {}
+                }
+            }
+
             tunPfd = builder.establish()
             if (tunPfd == null) {
                 addLog("ERROR", "系统拒绝建立 VPN 虚拟网卡")

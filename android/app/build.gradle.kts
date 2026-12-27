@@ -11,8 +11,8 @@ android {
         applicationId = "com.directmesh.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2.2"
+        versionCode = 3
+        versionName = "1.4.0"
         val defaultServerUrl = (project.findProperty("DIRECTMESH_SERVER_URL") as String?)
             ?: System.getenv("DIRECTMESH_SERVER_URL")
             ?: "http://your-directmesh-server:60100"

@@ -52,7 +52,7 @@ public static class SetupLogic
         using (var key = Registry.LocalMachine.CreateSubKey(UninstallRegPath))
         {
             key.SetValue("DisplayName", "DirectMesh 纯直连虚拟组网");
-            key.SetValue("DisplayVersion", "1.3.0");
+            key.SetValue("DisplayVersion", "1.4.0");
             key.SetValue("Publisher", "DirectMesh Author (wpsxy800@gmail.com)");
             key.SetValue("InstallLocation", installDir);
             key.SetValue("DisplayIcon", exeTarget);

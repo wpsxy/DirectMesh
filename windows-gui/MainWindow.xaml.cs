@@ -224,6 +224,13 @@ public partial class MainWindow : Window
     {
         _lastStatus = s;
         UpdateServiceModeIndicator();
+        int appCnt = s.SplitApps?.Count ?? 0;
+        BtnSplitTunnel.Content = s.SplitMode switch
+        {
+            "whitelist" => $"应用分流(白名单·{appCnt})",
+            "blacklist" => $"应用分流(直连排除·{appCnt})",
+            _ => "应用分流"
+        };
 
         if (!s.LoggedIn)
         {
@@ -733,6 +740,369 @@ public partial class MainWindow : Window
     }
 
     private void BtnAbout_Click(object sender, RoutedEventArgs e) => ShowAboutDialog();
+
+    private async void BtnSplitTunnel_Click(object sender, RoutedEventArgs e)
+    {
+        List<SplitAppRuleDto> runningApps = new();
+        try
+        {
+            runningApps = await _core.GetRunningAppsAsync();
+        }
+        catch { }
+
+        string curMode = _lastStatus?.SplitMode ?? "all";
+        var selected = (_lastStatus?.SplitApps ?? new List<SplitAppRuleDto>())
+            .Select(a => new SplitAppRuleDto { Name = a.Name, Path = a.Path })
+            .ToList();
+
+        var dlg = new Window
+        {
+            Title = "应用分流控制 — 自由控制哪些应用走 DirectMesh / 哪些直连",
+            Width = 760,
+            Height = 620,
+            Owner = IsVisible ? this : null,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            Foreground = Brushes.White,
+            FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Segoe UI"),
+            ResizeMode = ResizeMode.NoResize
+        };
+
+        var root = new Grid { Margin = new Thickness(18) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // 1. Mode selector panel
+        var modeBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(17, 24, 39)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10, 14, 10),
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        var modeStack = new StackPanel();
+        modeStack.Children.Add(new TextBlock
+        {
+            Text = "选择分流模式（已自动降低虚拟网卡跃点，所有普通公网流量默认均直连物理网卡）",
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        var rbAll = new System.Windows.Controls.RadioButton
+        {
+            Content = "智能默认：仅访问 10.1.16.x 虚拟网段时走 DirectMesh，其余所有公网/局域网流量直连",
+            Foreground = Brushes.White,
+            FontSize = 12.5,
+            Margin = new Thickness(0, 2, 0, 4),
+            IsChecked = curMode == "all"
+        };
+        var rbWhite = new System.Windows.Controls.RadioButton
+        {
+            Content = "白名单模式：仅下方列表内的应用允许走 DirectMesh，其余所有应用彻底强制直连",
+            Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128)),
+            FontSize = 12.5,
+            Margin = new Thickness(0, 2, 0, 4),
+            IsChecked = curMode == "whitelist"
+        };
+        var rbBlack = new System.Windows.Controls.RadioButton
+        {
+            Content = "黑名单模式：下方列表内的应用强制直连（禁止走 DirectMesh），其余应用可访问 10.1.16.x",
+            Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
+            FontSize = 12.5,
+            Margin = new Thickness(0, 2, 0, 2),
+            IsChecked = curMode == "blacklist"
+        };
+        modeStack.Children.Add(rbAll);
+        modeStack.Children.Add(rbWhite);
+        modeStack.Children.Add(rbBlack);
+        modeBorder.Child = modeStack;
+        Grid.SetRow(modeBorder, 0);
+        root.Children.Add(modeBorder);
+
+        // 2. Quick add bar
+        var quickPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var tbManual = new System.Windows.Controls.TextBox
+        {
+            Width = 220,
+            Padding = new Thickness(8, 5, 8, 5),
+            Margin = new Thickness(0, 0, 8, 4),
+            Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+            ToolTip = "输入进程名（如 mstsc.exe）或完整 .exe 路径"
+        };
+        var btnAddManual = new System.Windows.Controls.Button
+        {
+            Content = "+ 手动添加进程名",
+            Style = (Style)FindResource("SecBtn"),
+            Margin = new Thickness(0, 0, 8, 4)
+        };
+        var btnBrowseExe = new System.Windows.Controls.Button
+        {
+            Content = "浏览选择 .exe",
+            Style = (Style)FindResource("SecBtn"),
+            Margin = new Thickness(0, 0, 8, 4)
+        };
+        var btnAddMstsc = new System.Windows.Controls.Button
+        {
+            Content = "+ 远程桌面(mstsc)",
+            Style = (Style)FindResource("SecBtn"),
+            Margin = new Thickness(0, 0, 6, 4)
+        };
+        var btnAddSsh = new System.Windows.Controls.Button
+        {
+            Content = "+ SSH",
+            Style = (Style)FindResource("SecBtn"),
+            Margin = new Thickness(0, 0, 6, 4)
+        };
+        quickPanel.Children.Add(tbManual);
+        quickPanel.Children.Add(btnAddManual);
+        quickPanel.Children.Add(btnBrowseExe);
+        quickPanel.Children.Add(btnAddMstsc);
+        quickPanel.Children.Add(btnAddSsh);
+        Grid.SetRow(quickPanel, 1);
+        root.Children.Add(quickPanel);
+
+        // 3. Dual column: Left = Running apps picker, Right = Configured split list
+        var midGrid = new Grid();
+        midGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        midGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        midGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var leftBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(17, 24, 39)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10)
+        };
+        var leftGrid = new Grid();
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        leftGrid.Children.Add(new TextBlock
+        {
+            Text = $"当前运行中的应用（双击加入右侧列表，共 {runningApps.Count} 个）",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+        var tbSearch = new System.Windows.Controls.TextBox
+        {
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(0, 0, 0, 6),
+            Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+            ToolTip = "输入关键词过滤正在运行的程序"
+        };
+        Grid.SetRow(tbSearch, 1);
+        leftGrid.Children.Add(tbSearch);
+        var lbRunning = new System.Windows.Controls.ListBox
+        {
+            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            FontSize = 12
+        };
+        Grid.SetRow(lbRunning, 2);
+        leftGrid.Children.Add(lbRunning);
+        leftBorder.Child = leftGrid;
+        Grid.SetColumn(leftBorder, 0);
+        midGrid.Children.Add(leftBorder);
+
+        var rightBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(17, 24, 39)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10)
+        };
+        var rightGrid = new Grid();
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var txtRightHeader = new TextBlock
+        {
+            Text = $"已添加的分流应用列表（{selected.Count} 项，双击移除）",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        rightGrid.Children.Add(txtRightHeader);
+        var lbSelected = new System.Windows.Controls.ListBox
+        {
+            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+            FontSize = 12
+        };
+        Grid.SetRow(lbSelected, 1);
+        rightGrid.Children.Add(lbSelected);
+
+        var rightBtns = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+        var btnRemoveSel = new System.Windows.Controls.Button { Content = "移除选中", Style = (Style)FindResource("SecBtn"), Margin = new Thickness(0, 0, 6, 0) };
+        var btnClearSel = new System.Windows.Controls.Button { Content = "清空列表", Style = (Style)FindResource("SecBtn") };
+        rightBtns.Children.Add(btnRemoveSel);
+        rightBtns.Children.Add(btnClearSel);
+        Grid.SetRow(rightBtns, 2);
+        rightGrid.Children.Add(rightBtns);
+        rightBorder.Child = rightGrid;
+        Grid.SetColumn(rightBorder, 2);
+        midGrid.Children.Add(rightBorder);
+
+        Grid.SetRow(midGrid, 2);
+        root.Children.Add(midGrid);
+
+        void RefreshRunning(string filter)
+        {
+            lbRunning.Items.Clear();
+            var q = (filter ?? "").Trim();
+            foreach (var app in runningApps)
+            {
+                if (q.Length > 0 &&
+                    !app.Name.Contains(q, StringComparison.OrdinalIgnoreCase) &&
+                    !app.Path.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                lbRunning.Items.Add(new ListBoxItem { Content = $"{app.Name}   ({app.Path})", Tag = app });
+            }
+        }
+
+        void RefreshSelected()
+        {
+            lbSelected.Items.Clear();
+            txtRightHeader.Text = $"已添加的分流应用列表（{selected.Count} 项，双击移除）";
+            foreach (var app in selected)
+            {
+                string label = app.Name.Equals(app.Path, StringComparison.OrdinalIgnoreCase)
+                    ? app.Path
+                    : $"{app.Name}   ({app.Path})";
+                lbSelected.Items.Add(new ListBoxItem { Content = label, Tag = app });
+            }
+        }
+
+        void AddRule(string name, string path)
+        {
+            path = path.Trim();
+            if (string.IsNullOrEmpty(path)) return;
+            if (selected.Any(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) return;
+            selected.Add(new SplitAppRuleDto { Name = string.IsNullOrWhiteSpace(name) ? System.IO.Path.GetFileName(path) : name.Trim(), Path = path });
+            RefreshSelected();
+        }
+
+        RefreshRunning("");
+        RefreshSelected();
+
+        tbSearch.TextChanged += (_, _) => RefreshRunning(tbSearch.Text);
+        lbRunning.MouseDoubleClick += (_, _) =>
+        {
+            if (lbRunning.SelectedItem is ListBoxItem item && item.Tag is SplitAppRuleDto app)
+                AddRule(app.Name, app.Path);
+        };
+        lbSelected.MouseDoubleClick += (_, _) =>
+        {
+            if (lbSelected.SelectedItem is ListBoxItem item && item.Tag is SplitAppRuleDto app)
+            {
+                selected.Remove(app);
+                RefreshSelected();
+            }
+        };
+        btnRemoveSel.Click += (_, _) =>
+        {
+            if (lbSelected.SelectedItem is ListBoxItem item && item.Tag is SplitAppRuleDto app)
+            {
+                selected.Remove(app);
+                RefreshSelected();
+            }
+        };
+        btnClearSel.Click += (_, _) => { selected.Clear(); RefreshSelected(); };
+        btnAddManual.Click += (_, _) =>
+        {
+            var raw = tbManual.Text.Trim();
+            if (!string.IsNullOrEmpty(raw))
+            {
+                if (!raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !raw.Contains('\\'))
+                    raw += ".exe";
+                AddRule(System.IO.Path.GetFileName(raw), raw);
+                tbManual.Text = "";
+            }
+        };
+        btnBrowseExe.Click += (_, _) =>
+        {
+            var ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "应用程序 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+                Title = "选择需要配置分流的应用程序"
+            };
+            if (ofd.ShowDialog(dlg) == true)
+            {
+                AddRule(System.IO.Path.GetFileName(ofd.FileName), ofd.FileName);
+            }
+        };
+        btnAddMstsc.Click += (_, _) => AddRule("远程桌面 (mstsc.exe)", "mstsc.exe");
+        btnAddSsh.Click += (_, _) => AddRule("OpenSSH (ssh.exe)", "ssh.exe");
+
+        // 4. Footer save/cancel
+        var footer = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var btnCancel = new System.Windows.Controls.Button { Content = "取消", Style = (Style)FindResource("SecBtn"), Margin = new Thickness(0, 0, 10, 0) };
+        var btnSave = new System.Windows.Controls.Button { Content = "保存并立即生效", Style = (Style)FindResource("ModernBtn") };
+        btnCancel.Click += (_, _) => dlg.Close();
+        btnSave.Click += async (_, _) =>
+        {
+            string newMode = rbWhite.IsChecked == true ? "whitelist" : (rbBlack.IsChecked == true ? "blacklist" : "all");
+            if ((newMode == "whitelist" || newMode == "blacklist") && selected.Count == 0)
+            {
+                var ok = System.Windows.MessageBox.Show(
+                    newMode == "whitelist"
+                        ? "当前白名单列表为空，保存后所有应用都将被禁止走 DirectMesh（全部直连），确定继续？"
+                        : "当前黑名单列表为空，等同于智能默认模式，确定继续？",
+                    "提示", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (ok != MessageBoxResult.Yes) return;
+            }
+            btnSave.IsEnabled = false;
+            try
+            {
+                var st = await _core.SetSplitTunnelAsync(newMode, selected);
+                RenderStatus(st);
+                dlg.Close();
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show("保存应用分流规则失败：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                btnSave.IsEnabled = true;
+            }
+        };
+        footer.Children.Add(btnCancel);
+        footer.Children.Add(btnSave);
+        Grid.SetRow(footer, 3);
+        root.Children.Add(footer);
+
+        dlg.Content = root;
+        dlg.ShowDialog();
+    }
 
     private void ShowAboutDialog()
     {

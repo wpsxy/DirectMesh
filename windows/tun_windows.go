@@ -55,10 +55,20 @@ func OpenWinTun(virtualIP string) (*WinTunDevice, error) {
 func configureWinTunIP(ifaceName, virtualIP string) error {
 	cmd1 := exec.Command("netsh", "interface", "ipv4", "set", "address",
 		fmt.Sprintf("name=%s", ifaceName), "source=static",
-		fmt.Sprintf("address=%s", virtualIP), "mask=255.255.255.0")
+		fmt.Sprintf("address=%s", virtualIP), "mask=255.255.255.0", "gateway=none")
 	if out, err := cmd1.CombinedOutput(); err != nil {
 		return fmt.Errorf("配置虚拟网卡 IP 失败: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
+	// Crucial: Wintun reports 100Gbps link speed, causing Windows Automatic Metric to assign
+	// InterfaceMetric=5 (higher priority than physical Wi-Fi/Ethernet!). Force a high metric (500)
+	// so non-DirectMesh apps, broadcasts, and default outbound sockets NEVER prefer DirectMesh.
+	cmdMetric4 := exec.Command("netsh", "interface", "ipv4", "set", "interface",
+		fmt.Sprintf("interface=%s", ifaceName), "metric=500", "store=active")
+	_, _ = cmdMetric4.CombinedOutput()
+	cmdMetric6 := exec.Command("netsh", "interface", "ipv6", "set", "interface",
+		fmt.Sprintf("interface=%s", ifaceName), "metric=500", "store=active")
+	_, _ = cmdMetric6.CombinedOutput()
+
 	cmd2 := exec.Command("netsh", "interface", "ipv4", "set", "subinterface",
 		ifaceName, fmt.Sprintf("mtu=%d", TunMTU), "store=active")
 	_, _ = cmd2.CombinedOutput()
