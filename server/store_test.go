@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPerAccountIsolatedIPPool(t *testing.T) {
@@ -70,5 +71,10 @@ func TestPerAccountIsolatedIPPool(t *testing.T) {
 	}
 	if got := store.ListUserDevices(userB.ID); len(got) != 2 || got[0].VirtualIP != "10.1.16.1" {
 		t.Fatalf("Bob's devices should be unaffected: %+v", got)
+	}
+
+	// Verify long-lived session lifetime (> 5 years)
+	if sessA.ExpiresAt.Sub(sessA.CreatedAt) < 5*365*24*time.Hour {
+		t.Fatalf("expected long-lived session lifetime, got %v", sessA.ExpiresAt.Sub(sessA.CreatedAt))
 	}
 }

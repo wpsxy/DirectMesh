@@ -56,6 +56,8 @@ type Store struct {
 	data StoreData
 }
 
+const sessionLifetime = 10 * 365 * 24 * time.Hour
+
 func NewStore(path string) (*Store, error) {
 	s := &Store{
 		path: path,
@@ -81,6 +83,18 @@ func NewStore(path string) (*Store, error) {
 		}
 		if s.data.Sessions == nil {
 			s.data.Sessions = make(map[string]*Session)
+		}
+		// Auto-extend legacy 30-day sessions on startup so unattended devices stay online
+		now := time.Now().UTC()
+		extended := false
+		for _, sess := range s.data.Sessions {
+			if sess.ExpiresAt.Before(now.Add(365 * 24 * time.Hour)) {
+				sess.ExpiresAt = now.Add(sessionLifetime)
+				extended = true
+			}
+		}
+		if extended {
+			_ = s.saveLocked()
 		}
 	}
 	return s, nil
@@ -135,7 +149,7 @@ func (s *Store) Register(username, password string) (*User, *Session, error) {
 		UserID:    user.ID,
 		Username:  user.Username,
 		CreatedAt: now,
-		ExpiresAt: now.Add(30 * 24 * time.Hour),
+		ExpiresAt: now.Add(sessionLifetime),
 	}
 	s.data.Sessions[sess.Token] = sess
 	if err := s.saveLocked(); err != nil {
@@ -167,7 +181,7 @@ func (s *Store) Login(username, password string) (*User, *Session, error) {
 		UserID:    user.ID,
 		Username:  user.Username,
 		CreatedAt: now,
-		ExpiresAt: now.Add(30 * 24 * time.Hour),
+		ExpiresAt: now.Add(sessionLifetime),
 	}
 	s.data.Sessions[sess.Token] = sess
 	if err := s.saveLocked(); err != nil {
