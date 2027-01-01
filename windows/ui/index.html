@@ -76,6 +76,7 @@
       </div>
     </div>
     <div class="row">
+      <button id="btnSplit" onclick="openSplitModal()">应用分流</button>
       <button class="sec" onclick="toggleGuide(true)">简介与使用说明</button>
       <span id="topActions" class="row"></span>
     </div>
@@ -151,8 +152,98 @@
   </div>
 </div>
 
+<div id="splitModal" class="modal-bg" onclick="if(event.target===this)toggleSplit(false)">
+  <div class="modal" style="max-width:740px">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3 style="margin:0">应用分流控制（自由控制哪些应用走 DM / 哪些直连）</h3>
+      <button class="sec sm" onclick="toggleSplit(false)">关闭</button>
+    </div>
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px;margin-bottom:12px;font-size:13px;line-height:1.9">
+      <label style="display:block;cursor:pointer"><input type="radio" name="spMode" value="all" style="min-width:auto"> <strong>智能默认</strong>：仅 10.1.16.x 走 DirectMesh，其余所有公网/局域网流量直连</label>
+      <label style="display:block;cursor:pointer;color:#4ade80"><input type="radio" name="spMode" value="whitelist" style="min-width:auto"> <strong>白名单模式</strong>：仅下方列表内的应用允许走 DirectMesh，其余全部强制直连</label>
+      <label style="display:block;cursor:pointer;color:#fbbf24"><input type="radio" name="spMode" value="blacklist" style="min-width:auto"> <strong>黑名单模式</strong>：下方列表内的应用强制直连（禁止走 DirectMesh），其余可访问 10.1.16.x</label>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <input id="spManual" placeholder="输入进程名(如 mstsc.exe)或完整路径" style="flex:1">
+      <button class="sec sm" onclick="addManualApp()">+ 添加</button>
+      <button class="sec sm" onclick="addSplitApp('远程桌面 (mstsc.exe)','mstsc.exe')">+ mstsc</button>
+      <button class="sec sm" onclick="addSplitApp('OpenSSH (ssh.exe)','ssh.exe')">+ ssh</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div>
+        <div class="sub" style="margin-bottom:6px">当前运行中的应用（点击加入右侧）</div>
+        <input id="spSearch" placeholder="搜索运行中程序..." oninput="renderRunningApps()" style="width:100%;min-width:0;margin-bottom:6px;padding:6px 10px">
+        <div id="spRunningList" style="background:#0b1220;border:1px solid #1e293b;border-radius:8px;height:220px;overflow:auto;padding:6px;font-size:12px"></div>
+      </div>
+      <div>
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <span class="sub" id="spSelTitle">已添加的分流应用 (0)</span>
+          <button class="sec sm" onclick="spSelected=[];renderSplitSelected()">清空</button>
+        </div>
+        <div id="spSelectedList" style="background:#0b1220;border:1px solid #1e293b;border-radius:8px;height:256px;overflow:auto;padding:6px;font-size:12px"></div>
+      </div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="sec" onclick="toggleSplit(false)">取消</button>
+      <button onclick="saveSplitRules()">保存并立即生效</button>
+    </div>
+  </div>
+</div>
+
 <script>
+let lastStatus = null;
+let spRunning = [];
+let spSelected = [];
 function toggleGuide(show){ document.getElementById('guideModal').style.display = show ? 'flex' : 'none'; }
+function toggleSplit(show){ document.getElementById('splitModal').style.display = show ? 'flex' : 'none'; }
+async function openSplitModal(){
+  const mode = (lastStatus && lastStatus.split_mode) || 'all';
+  spSelected = ((lastStatus && lastStatus.split_apps) || []).map(x => ({name:x.name, path:x.path}));
+  document.querySelectorAll('input[name="spMode"]').forEach(el => { el.checked = (el.value === mode); });
+  renderSplitSelected();
+  toggleSplit(true);
+  try {
+    const r = await api('/local/processes');
+    spRunning = r.apps || [];
+  } catch (_) { spRunning = []; }
+  renderRunningApps();
+}
+function renderRunningApps(){
+  const q = (document.getElementById('spSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('spRunningList');
+  const list = spRunning.filter(a => !q || a.name.toLowerCase().includes(q) || a.path.toLowerCase().includes(q));
+  if (!list.length) { box.innerHTML = '<div class="sub">无匹配进程（可直接上方手动输入进程名）</div>'; return; }
+  box.innerHTML = list.map((a, idx) => `<div style="padding:5px 6px;border-bottom:1px solid #1e293b;cursor:pointer" onclick="addSplitApp('${a.name.replace(/'/g,"\\'")}','${a.path.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')"><strong>${a.name}</strong><div class="sub" style="font-size:11px;word-break:break-all">${a.path}</div></div>`).join('');
+}
+function renderSplitSelected(){
+  document.getElementById('spSelTitle').textContent = `已添加的分流应用 (${spSelected.length})`;
+  const box = document.getElementById('spSelectedList');
+  if (!spSelected.length) { box.innerHTML = '<div class="sub">暂无规则应用</div>'; return; }
+  box.innerHTML = spSelected.map((a, i) => `<div style="padding:5px 6px;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;gap:6px"><div style="min-width:0;word-break:break-all"><strong>${a.name}</strong><div class="sub" style="font-size:11px">${a.path}</div></div><button class="sec sm" onclick="spSelected.splice(${i},1);renderSplitSelected()">移除</button></div>`).join('');
+}
+function addSplitApp(name, path){
+  path = (path || '').trim();
+  if (!path) return;
+  if (spSelected.some(x => x.path.toLowerCase() === path.toLowerCase())) return;
+  spSelected.push({name: name || path, path});
+  renderSplitSelected();
+}
+function addManualApp(){
+  let v = (document.getElementById('spManual').value || '').trim();
+  if (!v) return;
+  if (!v.includes('\\') && !v.includes('/') && !v.toLowerCase().endsWith('.exe')) v += '.exe';
+  addSplitApp(v.split(/[\\/]/).pop(), v);
+  document.getElementById('spManual').value = '';
+}
+async function saveSplitRules(){
+  const sel = document.querySelector('input[name="spMode"]:checked');
+  const mode = sel ? sel.value : 'all';
+  try {
+    await api('/local/split', {split_mode: mode, split_apps: spSelected});
+    toggleSplit(false);
+    refresh();
+  } catch (e) { alert('保存失败：' + e.message); }
+}
 async function api(path, body) {
   const opt = body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {};
   const r = await fetch(path, opt);
@@ -202,6 +293,12 @@ function modeBadge(p) {
   return `<span class="badge b-off">${p.state}</span>`;
 }
 function render(s) {
+  lastStatus = s;
+  const spBtn = document.getElementById('btnSplit');
+  if (spBtn) {
+    const cnt = (s.split_apps && s.split_apps.length) || 0;
+    spBtn.textContent = s.split_mode === 'whitelist' ? `应用分流(白名单·${cnt})` : (s.split_mode === 'blacklist' ? `应用分流(排除·${cnt})` : '应用分流');
+  }
   const authCard = document.getElementById('authCard');
   const mainPanel = document.getElementById('mainPanel');
   const topActions = document.getElementById('topActions');
